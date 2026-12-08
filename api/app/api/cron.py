@@ -67,10 +67,9 @@ async def _fetch_ptax(moeda: str, data: date) -> tuple[str, Decimal | None]:
 @router.get("/api/cron/atualizar-cotacoes")
 @router.post("/api/cron/atualizar-cotacoes")
 async def atualizar_cotacoes(
-    request: Request,
+    _autorizado: None = Depends(_verificar_secret),  # antes da sessão: não abre conexão sem auth
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
-    _verificar_secret(request)
 
     # 1. Semeia cotação de referência APENAS para programas ativos sem nenhuma
     #    cotação. Nunca sobrescreve valor definido no painel admin.
