@@ -5,19 +5,12 @@ from datetime import date
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.adapters.base import BaseAdapter
-from app.adapters.seats_aero import SeatsAeroAdapter
+from app.adapters.registry import fontes_ativas
 from app.schemas.busca import BuscaRequest
 from app.schemas.oferta import Oferta
 from app.services.cache import cache_get, cache_set
 from app.services.cash_enrichment import enriquecer_com_cash
 from app.services.valoracao import valorar_ofertas
-
-ADAPTERS: list[BaseAdapter] = [
-    SeatsAeroAdapter(),
-    # MoblixAdapter(),
-]
-
 
 def _cache_key(req: BuscaRequest) -> str:
     programas_str = ",".join(sorted(req.programas)) if req.programas else ""
@@ -47,16 +40,17 @@ async def buscar_passagens(
 
     print(f"[orquestrador] iniciando busca {req.origem}->{req.destino}")
 
+    adapters = fontes_ativas()
     resultados = await asyncio.wait_for(
         asyncio.gather(
-            *(adapter.buscar(req) for adapter in ADAPTERS),
+            *(adapter.buscar(req) for adapter in adapters),
             return_exceptions=True,
         ),
         timeout=6.0,
     )
 
     todas: list[Oferta] = []
-    for adapter, resultado in zip(ADAPTERS, resultados):
+    for adapter, resultado in zip(adapters, resultados):
         if isinstance(resultado, Exception):
             print(f"[orquestrador] adapter {adapter.nome} falhou: {resultado}")
             continue

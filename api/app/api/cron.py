@@ -1,5 +1,5 @@
 """
-Endpoint de cron para atualização diária de cotações.
+Endpoint de cron: PTAX diária e semente de cotação para programas sem nenhuma.
 Chamado pelo Vercel Cron às 12:00 UTC (09:00 BRT).
 """
 import hmac
@@ -9,40 +9,16 @@ from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import select
+from sqlalchemy import exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.data.cotacoes_referencia import COTACOES_REFERENCIA
 from app.database import get_session
 from app.models.milhas import CotacaoMilheiro, ProgramaMilhas
 from app.services.cache import cache_set
 
 router = APIRouter()
-
-COTACOES_REFERENCIA: dict[str, float] = {
-    # Programas brasileiros
-    "smiles":         16.00,
-    "azul":           15.00,
-    "latam_pass":     25.00,
-    # Programas internacionais — seats.aero
-    "aadvantage":     48.00,
-    "aeroplan":       45.00,
-    "alaska":         45.00,
-    "avios_british":  58.00,
-    "avios_iberia":   56.00,
-    "avios_qatar":    56.00,
-    "emirates":       55.00,
-    "etihad":         52.00,
-    "finnair_plus":   52.00,
-    "flying_blue":    50.00,
-    "lufthansa":      55.00,
-    "qantas":         50.00,
-    "singapore":      65.00,
-    "tap":            40.00,
-    "turkish":        45.00,
-    "united":         48.00,
-    "virgin_atlantic":48.00,
-}
 
 MOEDAS_PTAX = ["USD", "EUR", "GBP", "CAD"]
 
@@ -50,6 +26,11 @@ _BCB_URL = (
     "https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata/"
     "CotacaoMoedaDia(moeda=@moeda,dataCotacao=@dataCotacao)"
 )
+
+
+def carregar_referencia() -> dict[str, Decimal]:
+    """R$/1.000 milhas de referência, só para semear programas sem cotação."""
+    return dict(COTACOES_REFERENCIA)
 
 
 def _verificar_secret(request: Request) -> None:
@@ -82,42 +63,43 @@ async def _fetch_ptax(moeda: str, data: date) -> tuple[str, Decimal | None]:
         return moeda, None
 
 
+# Vercel Cron chama com GET (Authorization: Bearer $CRON_SECRET); POST mantido p/ chamada manual.
+@router.get("/api/cron/atualizar-cotacoes")
 @router.post("/api/cron/atualizar-cotacoes")
 async def atualizar_cotacoes(
-    request: Request,
+    _autorizado: None = Depends(_verificar_secret),  # antes da sessão: não abre conexão sem auth
     session: AsyncSession = Depends(get_session),
 ) -> dict[str, Any]:
-    _verificar_secret(request)
 
-    # 1. Atualizar cotações do milheiro
-    stmt = select(ProgramaMilhas).where(ProgramaMilhas.ativo == True)
-    programas = (await session.execute(stmt)).scalars().all()
+    # 1. Semeia cotação de referência APENAS para programas ativos sem nenhuma
+    #    cotação. Nunca sobrescreve valor definido no painel admin.
+    referencia = carregar_referencia()
+    tem_cotacao = exists().where(CotacaoMilheiro.programa_id == ProgramaMilhas.id)
+    stmt = select(ProgramaMilhas).where(ProgramaMilhas.ativo == True, ~tem_cotacao)  # noqa: E712
+    sem_cotacao = (await session.execute(stmt)).scalars().all()
 
     atualizadas = 0
     falhas = 0
     detalhes: list[dict] = []
 
-    for programa in programas:
-        valor_ref = COTACOES_REFERENCIA.get(programa.slug)
+    for programa in sem_cotacao:
+        valor_ref = referencia.get(programa.slug)
         if valor_ref is None:
-            print(f"[cron] programa {programa.slug} sem referência, pulando")
+            print(f"[cron] programa {programa.slug} sem cotação e sem referência, pulando")
+            detalhes.append({"programa": programa.slug, "status": "sem_referencia"})
             continue
-        try:
-            session.add(
-                CotacaoMilheiro(
-                    programa_id=programa.id,
-                    valor_brl=Decimal(str(valor_ref)),
-                    fonte="cron_diario",
-                )
+        session.add(
+            CotacaoMilheiro(
+                programa_id=programa.id,
+                valor_brl=valor_ref,
+                fonte="referencia_inicial",
             )
-            atualizadas += 1
-            detalhes.append({"programa": programa.slug, "valor_brl": valor_ref, "status": "ok"})
-        except Exception as exc:
-            falhas += 1
-            detalhes.append({"programa": programa.slug, "status": "erro", "detalhe": str(exc)})
+        )
+        atualizadas += 1
+        detalhes.append({"programa": programa.slug, "valor_brl": float(valor_ref), "status": "semeado"})
 
     await session.commit()
-    print(f"[cron] cotacoes_milheiro: atualizadas={atualizadas} falhas={falhas}")
+    print(f"[cron] cotacoes_milheiro: semeadas={atualizadas}")
 
     # 2. Atualizar PTAX
     hoje = date.today()
