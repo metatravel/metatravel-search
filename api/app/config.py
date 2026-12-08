@@ -4,6 +4,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
+    # Fontes de disponibilidade em milhas, em ordem de prioridade (ver app.adapters.registry)
+    fontes_disponibilidade: str = "seats_aero"
+
     seats_aero_api_key: str = ""
     seats_aero_base_url: str = "https://seats.aero/partnerapi"
     app_debug: bool = False
