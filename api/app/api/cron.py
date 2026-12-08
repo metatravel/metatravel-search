@@ -2,6 +2,7 @@
 Endpoint de cron para atualização diária de cotações.
 Chamado pelo Vercel Cron às 12:00 UTC (09:00 BRT).
 """
+import hmac
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -52,8 +53,12 @@ _BCB_URL = (
 
 
 def _verificar_secret(request: Request) -> None:
+    secret = settings.cron_secret
     auth = request.headers.get("Authorization", "")
-    if not auth.startswith("Bearer ") or auth[7:] != settings.cron_secret:
+    # Sem CRON_SECRET configurado o endpoint fica fechado (fail closed).
+    if not secret or not auth.startswith("Bearer "):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Não autorizado")
+    if not hmac.compare_digest(auth[7:].encode(), secret.encode()):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Não autorizado")
 
 

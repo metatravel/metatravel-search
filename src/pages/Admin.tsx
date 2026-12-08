@@ -278,7 +278,13 @@ const Admin = () => {
     try {
       setProgramas(await adminListarProgramas());
     } catch (err: any) {
-      toast.error(`Erro ao carregar programas: ${err?.message || err}`);
+      const msg = String(err?.message || err);
+      if (msg.startsWith("HTTP 403")) {
+        toast.error("Acesso restrito a administradores");
+        navigate("/");
+        return;
+      }
+      toast.error(`Erro ao carregar programas: ${msg}`);
     } finally {
       setLoading(false);
     }

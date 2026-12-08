@@ -18,6 +18,10 @@ class Settings(BaseSettings):
 
     cron_secret: str = ""
 
+    # UUIDs (Supabase auth.users.id) com acesso ao painel admin, separados por vírgula.
+    # Vazio = ninguém é admin (fail closed). Alternativa: app_metadata.role = "admin" no Supabase.
+    admin_user_ids: str = ""
+
     duffel_api_key: str = ""
 
 
