@@ -1,7 +1,8 @@
 """
 Rate limit por IP via Upstash Redis.
-- Anônimo:      10 req/min em /api/busca
-- Autenticado:  30 req/min em /api/busca
+- POST /api/busca: anônimo 10 req/min, autenticado 30 req/min
+- GET  /api/trips: anônimo 10 req/min, autenticado 30 req/min
+  (cada chamada a /api/trips gera até 9 requisições ao seats.aero)
 """
 import time
 from typing import Optional
@@ -18,7 +19,18 @@ _LIMIT_ANONIMO = 10
 _LIMIT_AUTENTICADO = 30
 
 
+# (método, caminho) -> nome do balde
+_ROTAS_LIMITADAS = {
+    ("POST", "/api/busca"): "busca",
+    ("GET", "/api/trips"): "trips",
+}
+
+
 def _get_ip(request: Request) -> str:
+    # Na Vercel, x-vercel-forwarded-for é definido pela borda e não vem do cliente
+    vercel_ip = request.headers.get("x-vercel-forwarded-for")
+    if vercel_ip:
+        return vercel_ip.split(",")[0].strip()
     forwarded = request.headers.get("x-forwarded-for")
     if forwarded:
         return forwarded.split(",")[0].strip()
@@ -44,8 +56,8 @@ def _is_authenticated(request: Request) -> bool:
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next) -> Response:
-        # Aplica apenas em /api/busca
-        if request.url.path != "/api/busca" or request.method != "POST":
+        balde = _ROTAS_LIMITADAS.get((request.method, request.url.path))
+        if balde is None:
             return await call_next(request)
 
         client = _get_client()
@@ -57,7 +69,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         autenticado = _is_authenticated(request)
         limite = _LIMIT_AUTENTICADO if autenticado else _LIMIT_ANONIMO
         minuto = int(time.time() // 60)
-        key = f"ratelimit:{ip}:{minuto}"
+        key = f"ratelimit:{balde}:{ip}:{minuto}"
 
         try:
             contagem = client.incr(key)

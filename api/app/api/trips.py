@@ -211,11 +211,11 @@ def _parse_trip_detail(
 
 @router.get("/api/trips", response_model=list[Trip])
 async def get_trips(
-    origem: str = Query(..., min_length=3, max_length=3),
-    destino: str = Query(..., min_length=3, max_length=3),
-    data: str = Query(..., description="YYYY-MM-DD"),
+    origem: str = Query(..., pattern=r"^[A-Za-z]{3}$"),
+    destino: str = Query(..., pattern=r"^[A-Za-z]{3}$"),
+    data: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$", description="YYYY-MM-DD"),
     cabine: str = Query(default="economica"),
-    programa: str = Query(default=""),
+    programa: str = Query(default="", pattern=r"^[a-z_]{0,32}$"),
 ) -> list[Trip]:
     """Retorna disponibilidade de voos do seats.aero para uma rota/data/programa."""
     if not settings.seats_aero_api_key:
@@ -310,4 +310,5 @@ async def get_trips(
     except httpx.HTTPStatusError as exc:
         raise HTTPException(status_code=exc.response.status_code, detail="Erro na API seats.aero")
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc))
+        print(f"[trips] erro inesperado: {type(exc).__name__}: {exc}")
+        raise HTTPException(status_code=502, detail="Erro ao consultar disponibilidade")

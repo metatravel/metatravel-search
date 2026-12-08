@@ -33,3 +33,4 @@ __pycache__
 *.sw?
 .vercel
 .env*.local
+.pytest_cache

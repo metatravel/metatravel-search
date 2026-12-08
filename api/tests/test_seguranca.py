@@ -1,0 +1,136 @@
+"""
+Testes de controle de acesso da API (sem banco nem serviços externos).
+Rodar de dentro de api/:  python -m pytest -q
+"""
+import sys
+import time
+import uuid
+from pathlib import Path
+
+import jwt
+import pytest
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.config import settings  # noqa: E402
+
+SECRET = "segredo-de-teste-com-tamanho-suficiente-32b"
+ADMIN_ID = str(uuid.uuid4())
+USER_ID = str(uuid.uuid4())
+
+
+@pytest.fixture(autouse=True)
+def _settings(monkeypatch):
+    monkeypatch.setattr(settings, "supabase_url", "")
+    monkeypatch.setattr(settings, "supabase_jwt_secret", SECRET)
+    monkeypatch.setattr(settings, "admin_user_ids", ADMIN_ID)
+    monkeypatch.setattr(settings, "cron_secret", "")
+    monkeypatch.setattr(settings, "upstash_redis_rest_url", "")
+    monkeypatch.setattr(settings, "upstash_redis_rest_token", "")
+
+
+def _token(sub: str, **extra) -> str:
+    payload = {"sub": sub, "aud": "authenticated", "role": "authenticated",
+               "exp": int(time.time()) + 600, **extra}
+    return jwt.encode(payload, extra.pop("_secret", SECRET), algorithm="HS256")
+
+
+@pytest.fixture
+def client():
+    import index
+    from app.database import get_session
+
+    class _FakeResult:
+        def scalars(self):
+            return self
+
+        def all(self):
+            return []
+
+    class _FakeSession:
+        async def execute(self, *_a, **_k):
+            return _FakeResult()
+
+    async def _fake_session():
+        yield _FakeSession()
+
+    index.app.dependency_overrides[get_session] = _fake_session
+    yield TestClient(index.app)
+    index.app.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize("path", ["/api/admin/debug-duffel", "/api/admin/debug-enrichment", "/api/admin/debug-auth"])
+def test_endpoints_de_debug_removidos(client, path):
+    r = client.get(path, headers={"Authorization": f"Bearer {_token(ADMIN_ID)}"})
+    assert r.status_code in (404, 405)
+
+
+def test_admin_sem_token_401(client):
+    assert client.get("/api/admin/programas").status_code == 401
+
+
+def test_admin_usuario_comum_403(client):
+    h = {"Authorization": f"Bearer {_token(USER_ID)}"}
+    assert client.get("/api/admin/programas", headers=h).status_code == 403
+    r = client.post("/api/admin/programas/1/cotacao", json={"valor_brl": "1.00"}, headers=h)
+    assert r.status_code == 403
+
+
+def test_admin_user_metadata_nao_da_acesso(client):
+    h = {"Authorization": f"Bearer {_token(USER_ID, user_metadata={'role': 'admin'})}"}
+    assert client.get("/api/admin/programas", headers=h).status_code == 403
+
+
+def test_admin_por_allowlist_200(client):
+    h = {"Authorization": f"Bearer {_token(ADMIN_ID)}"}
+    assert client.get("/api/admin/programas", headers=h).status_code == 200
+
+
+def test_admin_por_app_metadata_200(client):
+    h = {"Authorization": f"Bearer {_token(USER_ID, app_metadata={'role': 'admin'})}"}
+    assert client.get("/api/admin/programas", headers=h).status_code == 200
+
+
+def test_allowlist_vazia_ninguem_e_admin(client, monkeypatch):
+    monkeypatch.setattr(settings, "admin_user_ids", "")
+    h = {"Authorization": f"Bearer {_token(ADMIN_ID)}"}
+    assert client.get("/api/admin/programas", headers=h).status_code == 403
+
+
+def test_token_com_assinatura_errada_401(client):
+    tok = jwt.encode({"sub": ADMIN_ID, "aud": "authenticated", "exp": int(time.time()) + 600},
+                     "outro-segredo-qualquer-com-32-bytes!!", algorithm="HS256")
+    r = client.get("/api/admin/programas", headers={"Authorization": f"Bearer {tok}"})
+    assert r.status_code == 401
+    assert r.json()["detail"] == "Token inválido"
+
+
+def test_token_sem_aud_authenticated_401(client):
+    tok = jwt.encode({"sub": ADMIN_ID, "aud": "outra", "exp": int(time.time()) + 600}, SECRET, algorithm="HS256")
+    assert client.get("/api/admin/programas", headers={"Authorization": f"Bearer {tok}"}).status_code == 401
+
+
+def test_token_alg_none_401(client):
+    tok = jwt.encode({"sub": ADMIN_ID, "aud": "authenticated"}, None, algorithm="none")
+    assert client.get("/api/admin/programas", headers={"Authorization": f"Bearer {tok}"}).status_code == 401
+
+
+def test_cron_sem_secret_configurado_fica_fechado(client):
+    r = client.post("/api/cron/atualizar-cotacoes", headers={"Authorization": "Bearer "})
+    assert r.status_code == 401
+
+
+def test_cron_secret_errado_401(client, monkeypatch):
+    monkeypatch.setattr(settings, "cron_secret", "certo")
+    r = client.post("/api/cron/atualizar-cotacoes", headers={"Authorization": "Bearer errado"})
+    assert r.status_code == 401
+
+
+@pytest.mark.parametrize("qs", [
+    "origem=GR&destino=MIA&data=2027-01-01",
+    "origem=GRU&destino=MIA&data=amanha",
+    "origem=GRU&destino=MIA&data=2027-01-01&programa=../x",
+])
+def test_trips_valida_parametros(client, qs):
+    assert client.get(f"/api/trips?{qs}").status_code == 422
