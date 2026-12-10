@@ -101,7 +101,7 @@ _PAGINAS_MAX = 3
 
 class SeatsAeroAdapter(BaseAdapter):
     nome = "seats_aero"
-    timeout_s = 20.0  # até 4 páginas
+    timeout_s = 25.0  # até 3 páginas de 6 s cada, com folga
 
     def configurado(self) -> bool:
         return bool(settings.seats_aero_api_key)
@@ -123,10 +123,11 @@ class SeatsAeroAdapter(BaseAdapter):
         itens: list[dict] = []
         vistos: set[str] = set()
         recebidos = 0
+        cursor_inicial = None  # fixo a partir da primeira resposta (ordenação estável)
         truncado = False
-        try:
-            async with httpx.AsyncClient(timeout=6.0) as client:
-                for _ in range(_PAGINAS_MAX):
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            for pagina_n in range(_PAGINAS_MAX):
+                try:
                     resp = await client.get(
                         f"{settings.seats_aero_base_url}/search",
                         params=params,
@@ -134,25 +135,34 @@ class SeatsAeroAdapter(BaseAdapter):
                     )
                     resp.raise_for_status()
                     data = resp.json()
-                    pagina = data.get("data") or []
-                    recebidos += len(pagina)
-                    for item in pagina:
-                        ident = str(item.get("ID") or "")
-                        if ident and ident in vistos:
-                            continue
-                        vistos.add(ident)
-                        itens.append(item)
-                    cursor = data.get("cursor")
-                    if not data.get("hasMore") or len(pagina) < _PAGINA or cursor is None:
-                        break
-                    params = {**params, "cursor": cursor, "skip": recebidos}
-                else:
+                except (httpx.TimeoutException, httpx.HTTPStatusError) as exc:
+                    if pagina_n == 0:
+                        if isinstance(exc, httpx.TimeoutException):
+                            raise FonteTimeout() from exc
+                        print(f"[seats_aero] HTTP {exc.response.status_code}: {exc.response.text[:200]}")
+                        raise FonteErroHTTP(exc.response.status_code) from exc
+                    # Página seguinte falhou: entrega o que já veio, marcado como incompleto
+                    print(f"[seats_aero] página {pagina_n + 1} falhou ({type(exc).__name__}); resultado parcial")
                     truncado = True
-        except httpx.TimeoutException as exc:
-            raise FonteTimeout() from exc
-        except httpx.HTTPStatusError as exc:
-            print(f"[seats_aero] HTTP {exc.response.status_code}: {exc.response.text[:200]}")
-            raise FonteErroHTTP(exc.response.status_code) from exc
+                    break
+                pagina = data.get("data") or []
+                recebidos += len(pagina)
+                for item in pagina:
+                    ident = str(item.get("ID") or "")
+                    if ident and ident in vistos:
+                        continue
+                    vistos.add(ident)
+                    itens.append(item)
+                if not data.get("hasMore"):
+                    break
+                if cursor_inicial is None:
+                    cursor_inicial = data.get("cursor")
+                if cursor_inicial is None:
+                    truncado = True  # a API diz que há mais, mas não deu cursor para continuar
+                    break
+                params = {**params, "cursor": cursor_inicial, "skip": recebidos}
+            else:
+                truncado = True
 
         ofertas = self._parse({"data": itens}, req)
         print(f"[seats_aero] ok, total={len(ofertas)} truncado={truncado}")

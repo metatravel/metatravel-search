@@ -286,6 +286,10 @@ export async function buscarPassagens(body: BuscaRequest): Promise<BuscaResponse
  * intervalo entre si. Com 2.000 ms ficam no máximo 30 inícios por minuto,
  * que é o limite da API por usuário logado.
  */
+// Último início agendado, compartilhado entre chamadas de emFila nesta aba:
+// duas buscas seguidas continuam respeitando o espaçamento.
+let _ultimoInicioAgendado = 0;
+
 export async function emFila<T>(
   tarefas: (() => Promise<T>)[],
   limite: number,
@@ -295,12 +299,11 @@ export async function emFila<T>(
   const resultados: PromiseSettledResult<T>[] = new Array(tarefas.length);
   let proxima = 0;
   let feitas = 0;
-  let ultimoInicio = 0;
   const esperarVez = async () => {
     if (!espacamentoMs) return;
     const agora = Date.now();
-    const proximoInicio = Math.max(agora, ultimoInicio + espacamentoMs);
-    ultimoInicio = proximoInicio;
+    const proximoInicio = Math.max(agora, _ultimoInicioAgendado + espacamentoMs);
+    _ultimoInicioAgendado = proximoInicio;
     if (proximoInicio > agora) await new Promise((r) => setTimeout(r, proximoInicio - agora));
   };
   const executor = async () => {

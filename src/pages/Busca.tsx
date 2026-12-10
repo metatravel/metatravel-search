@@ -1086,6 +1086,7 @@ const Busca = () => {
 
 
   const applyRecente = (s: SavedSearch) => {
+    if (buscandoRef.current) return; // não troca os campos enquanto outra busca roda
     setOrigens(s.origens);
     setDestinos(s.destinos);
     setDataIda(s.dataIda);

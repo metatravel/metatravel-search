@@ -235,12 +235,13 @@ def test_seats_aero_pagina_com_cursor_e_marca_truncado(monkeypatch):
     monkeypatch.setattr(mod, "_PAGINA", 2)
 
     def _pagina(n: int, has_more: bool) -> dict:
-        # o item id-dup repete em todas as páginas: tem de ser deduplicado
+        # o item id-dup repete em todas as páginas: tem de ser deduplicado;
+        # o cursor muda a cada resposta: o adapter tem de manter o primeiro
         return {"data": [{"ID": f"id-{n}-{i}" if i else "id-dup", "Date": "2099-01-15", "YAvailable": True,
                           "YMileageCost": 1000, "YTotalTaxes": 1000, "TaxesCurrency": "USD", "YDirect": True,
                           "Route": {"OriginAirport": "GRU", "DestinationAirport": "MIA", "Source": "united"}}
                          for i in range(2)],
-                "hasMore": has_more, "cursor": 1700000000}
+                "hasMore": has_more, "cursor": 1700000000 + n}
 
     class _Resp:
         def __init__(self, d): self._d = d
@@ -256,6 +257,50 @@ def test_seats_aero_pagina_com_cursor_e_marca_truncado(monkeypatch):
     assert isinstance(r, ResultadoFonte) and r.truncado is True
     assert len(chamadas) == mod._PAGINAS_MAX
     assert "cursor" not in chamadas[0]
-    assert chamadas[1]["cursor"] == 1700000000 and chamadas[1]["skip"] == 2
-    assert chamadas[2]["cursor"] == 1700000000 and chamadas[2]["skip"] == 4
+    assert chamadas[1]["cursor"] == 1700000001 and chamadas[1]["skip"] == 2
+    assert chamadas[2]["cursor"] == 1700000001 and chamadas[2]["skip"] == 4
     assert len(r.ofertas) == mod._PAGINAS_MAX + 1  # 1 novo por página + o duplicado uma vez
+
+
+def test_seats_aero_pagina_curta_com_has_more_continua_e_falha_depois_vira_parcial(monkeypatch):
+    import httpx
+    from app.adapters import seats_aero as mod
+
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+    monkeypatch.setattr(mod, "_PAGINA", 10)
+    n = {"v": 0}
+
+    async def _get(self, url, params=None, headers=None):
+        n["v"] += 1
+        if n["v"] == 1:  # página curta (3 < take) mas hasMore=True → continua
+            class R:
+                def raise_for_status(self): pass
+                def json(self):
+                    return {"data": [{"ID": f"a{i}", "Date": "2099-01-15", "YAvailable": True, "YMileageCost": 1,
+                                      "YTotalTaxes": 0, "TaxesCurrency": "USD", "YDirect": True,
+                                      "Route": {"OriginAirport": "GRU", "DestinationAirport": "MIA", "Source": "united"}}
+                                     for i in range(3)], "hasMore": True, "cursor": 7}
+            return R()
+        raise httpx.ReadTimeout("lenta")  # segunda página estoura
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    r = asyncio.run(mod.SeatsAeroAdapter().buscar(_req()))
+    assert n["v"] == 2
+    assert len(r.ofertas) == 3 and r.truncado is True
+
+
+def test_seats_aero_has_more_sem_cursor_marca_truncado(monkeypatch):
+    import httpx
+    from app.adapters import seats_aero as mod
+
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+
+    async def _get(self, url, params=None, headers=None):
+        class R:
+            def raise_for_status(self): pass
+            def json(self): return {"data": [], "hasMore": True}
+        return R()
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    r = asyncio.run(mod.SeatsAeroAdapter().buscar(_req()))
+    assert r.truncado is True and r.ofertas == []
