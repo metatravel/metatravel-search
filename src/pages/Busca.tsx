@@ -375,11 +375,18 @@ function SegmentLogo({ iata }: { iata: string | null }) {
 // ─── TripCard ─────────────────────────────────────────────────────────────────
 
 function TripCard({
-  trip, nome, programa, allRows, activeCabine, cotacoes,
+  trip, nome, programa, row, allRows, activeCabine, cotacoes,
 }: {
-  trip: Trip; nome: string; programa: string;
+  trip: Trip; nome: string; programa: string; row: ResultRow;
   allRows: ResultRow[]; activeCabine: string; cotacoes: Cotacoes | null;
 }) {
+  // Linha correspondente ao voo: mesma rota, mesma data e mesmo sentido da linha aberta.
+  // Sem a data, uma rota pesquisada em vários dias puxaria preço de outro dia.
+  const findRow = (slug: string) =>
+    allRows.find((r) =>
+      r.programa === slug && r.origem === trip.origem && r.destino === trip.destino &&
+      r.data_ida === row.data_ida && r.sentido === row.sentido
+    );
   const [expanded, setExpanded] = useState(false);
   const [showBooking, setShowBooking] = useState(false);
   const [extraInfo, setExtraInfo] = useState<Record<string, { milhas: number; taxas_valor: number; taxas_moeda: string } | null>>({});
@@ -390,7 +397,7 @@ function TripCard({
     const missing = trip.booking_links
       .map((bl) => labelToProgSlug(bl.label))
       .filter((slug): slug is string =>
-        !!slug && !allRows.find((r) => r.programa === slug) && !(slug in extraInfo)
+        !!slug && !findRow(slug) && !(slug in extraInfo)
       );
     if (!missing.length) return;
     setLoadingExtra(true);
@@ -428,9 +435,7 @@ function TripCard({
         : `${trip.taxas_moeda} ${Number(trip.taxas_valor).toFixed(2)}`)
     : null;
 
-  const currentRowInfo = allRows
-    .find((r) => r.programa === programa && r.origem === trip.origem && r.destino === trip.destino)
-    ?.cabines[activeCabine] ?? null;
+  const currentRowInfo = findRow(programa)?.cabines[activeCabine] ?? null;
 
   return (
     <div className="border-b border-border last:border-0">
@@ -588,7 +593,7 @@ function TripCard({
             const cleanLabel = bl.label.replace(/^Book via /i, "");
             const slug = labelToProgSlug(bl.label);
             const iata = slug ? PROGRAM_IATA[slug] : null;
-            const matchedRow = slug ? allRows.find((r) => r.programa === slug && r.origem === trip.origem && r.destino === trip.destino) : null;
+            const matchedRow = slug ? findRow(slug) : null;
             const rowInfo = matchedRow?.cabines[activeCabine] ?? null;
             const fallback = slug ? extraInfo[slug] : null;
             const milhasVal = rowInfo?.milhas ?? fallback?.milhas;
@@ -719,7 +724,7 @@ function DetailModal({
           ) : trips.length > 0 ? (
             <div className="px-4">
               {trips.map((trip) => (
-                <TripCard key={trip.id} trip={trip} nome={nome} programa={row.programa}
+                <TripCard key={trip.id} trip={trip} nome={nome} programa={row.programa} row={row}
                   allRows={allRows} activeCabine={activeCabine} cotacoes={cotacoes} />
               ))}
             </div>
