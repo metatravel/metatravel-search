@@ -68,5 +68,6 @@ async def busca(
         cache_hit=resultado.cache_hit,
         fontes_consultadas=resultado.fontes_consultadas,
         fontes_com_falha=resultado.fontes_com_falha,
+        fontes_truncadas=resultado.fontes_truncadas,
         ofertas=resultado.ofertas,
     )

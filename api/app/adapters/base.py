@@ -7,6 +7,7 @@ via app.adapters.registry. Trocar de fonte = novo adapter + variável
 FONTES_DISPONIBILIDADE, sem mexer em endpoint.
 """
 from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
 
 from app.schemas.busca import BuscaRequest
 from app.schemas.oferta import Oferta
@@ -25,6 +26,14 @@ class FonteErroHTTP(Exception):
         self.status_code = status_code
 
 
+@dataclass
+class ResultadoFonte:
+    """Retorno opcional de buscar(): ofertas mais a indicação de truncamento."""
+
+    ofertas: list[Oferta] = field(default_factory=list)
+    truncado: bool = False  # a fonte tinha mais resultados do que o limite buscado
+
+
 class BaseAdapter(ABC):
     nome: str
     # Tempo máximo que o orquestrador espera por buscar(); cada fonte tem o seu.
@@ -35,9 +44,10 @@ class BaseAdapter(ABC):
         return True
 
     @abstractmethod
-    async def buscar(self, req: BuscaRequest) -> list[Oferta]:
+    async def buscar(self, req: BuscaRequest) -> "list[Oferta] | ResultadoFonte":
         """
-        Busca disponibilidade e retorna lista de Oferta normalizadas.
+        Busca disponibilidade e retorna lista de Oferta normalizadas (ou um
+        ResultadoFonte, quando precisa sinalizar truncamento).
         Pode levantar FonteTimeout ou FonteErroHTTP; o orquestrador registra a
         falha e devolve o que as outras fontes trouxeram.
         """

@@ -800,20 +800,30 @@ const CABINE_SHORT: Record<string, string> = {
 
 const RANGE_OPTIONS = [0, 1, 3, 7, 15, 30, 60] as const;
 
-/** Intervalo [dataBase - range, dataBase + range], sem datas no passado. */
-function intervaloDatas(dataBase: string, range: number): { inicio: string; fim: string } {
-  const somar = (dias: number) => {
-    const d = new Date(dataBase + "T00:00:00");
-    d.setDate(d.getDate() + dias);
-    return d.toISOString().slice(0, 10);
-  };
-  const hoje = new Date().toISOString().slice(0, 10);
-  const inicio = somar(-range);
-  return { inicio: inicio < hoje ? hoje : inicio, fim: somar(range) };
+/** AAAA-MM-DD em calendário local (sem converter para UTC). */
+function dataLocalISO(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
 
-/** Chamadas simultâneas à API: abaixo do limite de 30/min por usuário. */
+/**
+ * Intervalo [dataBase - range, dataBase + range] em dias civis locais.
+ * Datas anteriores a hoje são cortadas; se o intervalo inteiro já passou,
+ * devolve null para a tela avisar em vez de buscar outra coisa em silêncio.
+ */
+function intervaloDatas(dataBase: string, range: number): { inicio: string; fim: string } | null {
+  const [a, m, d] = dataBase.split("-").map(Number);
+  const somar = (dias: number) => dataLocalISO(new Date(a, m - 1, d + dias));
+  const hoje = dataLocalISO(new Date());
+  const inicio = somar(-range);
+  const fim = somar(range);
+  if (fim < hoje) return null;
+  return { inicio: inicio < hoje ? hoje : inicio, fim };
+}
+
+/** Chamadas simultâneas à API e espaçamento entre inícios (30/min por usuário). */
 const BUSCAS_SIMULTANEAS = 4;
+const ESPACAMENTO_BUSCAS_MS = 2000;
 
 type SavedSearch = { origens: string[]; destinos: string[]; dataIda: string; cabines: string[]; range?: number };
 
@@ -827,7 +837,8 @@ function loadRecentes(): SavedSearch[] {
 function saveRecente(s: SavedSearch) {
   const prev = loadRecentes().filter(
     (r) => !(r.origens.join() === s.origens.join() && r.destinos.join() === s.destinos.join() &&
-             r.dataIda === s.dataIda && r.cabines.slice().sort().join() === s.cabines.slice().sort().join())
+             r.dataIda === s.dataIda && r.cabines.slice().sort().join() === s.cabines.slice().sort().join() &&
+             (r.range ?? 0) === (s.range ?? 0))
   );
   localStorage.setItem(LS_KEY, JSON.stringify([s, ...prev].slice(0, MAX_RECENTES)));
 }
@@ -873,6 +884,8 @@ const Busca = () => {
   const [resultado, setResultado] = useState<BuscaResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [progresso, setProgresso] = useState<{ feitas: number; total: number } | null>(null);
+  // Impede busca sobreposta (Enter no campo de data, "Recentes") enquanto outra roda.
+  const buscandoRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   // Filters
@@ -988,8 +1001,11 @@ const Busca = () => {
     const _destinos = overrides?.destinos ?? destinos;
     const _dataIda = overrides?.dataIda ?? dataIda;
     const _cabines = overrides?.cabines ?? cabines;
-    const _range = overrides?.range ?? range;
+    // Busca salva sem range (formato antigo) é busca de data exata, não o range atual da tela.
+    const _range = overrides ? (overrides.range ?? 0) : range;
     if (!_origens.length || !_destinos.length || !_dataIda || !_cabines.length) return;
+    if (buscandoRef.current) return;
+    buscandoRef.current = true;
     setLoading(true);
     setError(null);
     setResultado(null);
@@ -1002,7 +1018,11 @@ const Busca = () => {
     try {
       // Uma chamada por origem × destino × cabine; o intervalo de datas vai na própria
       // chamada (data_ida..data_fim), em vez de uma chamada por dia.
-      const { inicio, fim } = intervaloDatas(_dataIda, _range);
+      const intervalo = intervaloDatas(_dataIda, _range);
+      if (!intervalo) {
+        throw new Error("A data escolhida já passou. Informe uma data a partir de hoje.");
+      }
+      const { inicio, fim } = intervalo;
       const combos = _origens.flatMap((o) =>
         _destinos.flatMap((d) => _cabines.map((c) => [o, d, c] as [string, string, string]))
       );
@@ -1013,6 +1033,7 @@ const Busca = () => {
         ),
         BUSCAS_SIMULTANEAS,
         (feitas, total) => setProgresso({ feitas, total }),
+        ESPACAMENTO_BUSCAS_MS,
       );
       const results = settled
         .filter((r): r is PromiseFulfilledResult<BuscaResponse> => r.status === "fulfilled")
@@ -1046,11 +1067,16 @@ const Busca = () => {
       if (fontesComFalha.length > 0) {
         toast.warning(`Fonte sem resposta (${fontesComFalha.join(", ")}): o resultado pode estar incompleto.`);
       }
+      const fontesTruncadas = Array.from(new Set(results.flatMap((r) => r.fontes_truncadas ?? [])));
+      if (fontesTruncadas.length > 0) {
+        toast.warning("Há mais resultados do que o limite da busca. Reduza o intervalo de datas para ver tudo.");
+      }
       saveRecente({ origens: _origens, destinos: _destinos, dataIda: _dataIda, cabines: _cabines, range: _range });
       setRecentes(loadRecentes());
     } catch (err: any) {
       setError(err.message || "Erro ao buscar passagens. Tente novamente.");
     } finally {
+      buscandoRef.current = false;
       setLoading(false);
       setProgresso(null);
     }

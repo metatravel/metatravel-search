@@ -13,7 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.adapters import registry  # noqa: E402
-from app.adapters.base import BaseAdapter, FonteErroHTTP  # noqa: E402
+from app.adapters.base import BaseAdapter, FonteErroHTTP, ResultadoFonte  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.schemas.busca import BuscaRequest  # noqa: E402
 from app.schemas.oferta import Cabine, Oferta  # noqa: E402
@@ -42,6 +42,13 @@ class _Lenta(BaseAdapter):
     async def buscar(self, req):
         await asyncio.sleep(1)
         return [_oferta("azul", self.nome)]
+
+
+class _Truncada(BaseAdapter):
+    nome = "truncada"
+
+    async def buscar(self, req):
+        return ResultadoFonte(ofertas=[_oferta("azul", self.nome)], truncado=True)
 
 
 class _Quebrada(BaseAdapter):
@@ -86,6 +93,7 @@ def ambiente(monkeypatch):
     monkeypatch.setitem(registry._DISPONIVEIS, "boa", _Boa)
     monkeypatch.setitem(registry._DISPONIVEIS, "lenta", _Lenta)
     monkeypatch.setitem(registry._DISPONIVEIS, "quebrada", _Quebrada)
+    monkeypatch.setitem(registry._DISPONIVEIS, "truncada", _Truncada)
 
     fake = _CacheFake()
     monkeypatch.setattr(orquestrador, "cache_get", fake.get)
@@ -204,3 +212,50 @@ def test_cache_sem_metadados_validos_conta_como_miss(ambiente, monkeypatch):
         ambiente[key] = entrada
         r = asyncio.run(orquestrador.buscar_passagens(_req(), _Sessao()))
         assert r.cache_hit is False and r.fontes_consultadas == ["boa"], entrada
+
+
+def test_fonte_truncada_e_informada_e_cacheada_com_a_marca(ambiente, monkeypatch):
+    monkeypatch.setattr(settings, "fontes_disponibilidade", "boa,truncada")
+    r = asyncio.run(orquestrador.buscar_passagens(_req(), _Sessao()))
+    assert r.fontes_truncadas == ["truncada"] and r.fontes_com_falha == []
+    assert len(r.ofertas) == 2
+    (valor,) = ambiente.values()
+    assert valor["fontes_truncadas"] == ["truncada"]
+    r2 = asyncio.run(orquestrador.buscar_passagens(_req(), _Sessao()))
+    assert r2.cache_hit and r2.fontes_truncadas == ["truncada"]
+
+
+def test_seats_aero_pagina_com_cursor_e_marca_truncado(monkeypatch):
+    import httpx
+    from app.adapters import seats_aero as mod
+
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+    chamadas: list[dict] = []
+
+    monkeypatch.setattr(mod, "_PAGINA", 2)
+
+    def _pagina(n: int, has_more: bool) -> dict:
+        # o item id-dup repete em todas as páginas: tem de ser deduplicado
+        return {"data": [{"ID": f"id-{n}-{i}" if i else "id-dup", "Date": "2099-01-15", "YAvailable": True,
+                          "YMileageCost": 1000, "YTotalTaxes": 1000, "TaxesCurrency": "USD", "YDirect": True,
+                          "Route": {"OriginAirport": "GRU", "DestinationAirport": "MIA", "Source": "united"}}
+                         for i in range(2)],
+                "hasMore": has_more, "cursor": 1700000000}
+
+    class _Resp:
+        def __init__(self, d): self._d = d
+        def raise_for_status(self): pass
+        def json(self): return self._d
+
+    async def _get(self, url, params=None, headers=None):
+        chamadas.append(dict(params))
+        return _Resp(_pagina(len(chamadas), has_more=True))
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    r = asyncio.run(mod.SeatsAeroAdapter().buscar(_req()))
+    assert isinstance(r, ResultadoFonte) and r.truncado is True
+    assert len(chamadas) == mod._PAGINAS_MAX
+    assert "cursor" not in chamadas[0]
+    assert chamadas[1]["cursor"] == 1700000000 and chamadas[1]["skip"] == 2
+    assert chamadas[2]["cursor"] == 1700000000 and chamadas[2]["skip"] == 4
+    assert len(r.ofertas) == mod._PAGINAS_MAX + 1  # 1 novo por página + o duplicado uma vez

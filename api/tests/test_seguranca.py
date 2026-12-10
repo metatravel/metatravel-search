@@ -207,7 +207,7 @@ def _com_papel():
 
 
 @pytest.mark.parametrize("data_fim,status", [
-    ("2099-01-15", 200), ("2099-02-14", 200), ("2099-01-14", 422), ("2099-03-20", 422),
+    ("2099-01-15", 200), ("2099-05-16", 200), ("2099-01-14", 422), ("2099-05-17", 422),
 ])
 def test_busca_intervalo_de_datas(client, monkeypatch, data_fim, status):
     from app.api import busca as mod

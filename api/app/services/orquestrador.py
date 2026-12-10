@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.adapters.base import BaseAdapter
+from app.adapters.base import BaseAdapter, ResultadoFonte
 from app.adapters.registry import fontes_ativas
 from app.schemas.busca import BuscaRequest
 from app.schemas.oferta import Oferta
@@ -34,6 +34,7 @@ class ResultadoBusca:
     cache_hit: bool = False
     fontes_consultadas: list[str] = field(default_factory=list)
     fontes_com_falha: list[str] = field(default_factory=list)
+    fontes_truncadas: list[str] = field(default_factory=list)
 
 
 def _cache_key(req: BuscaRequest) -> str:
@@ -62,20 +63,23 @@ def _ler_cache(cached: object) -> ResultadoBusca | None:
     if not isinstance(fontes, list) or not fontes or not all(isinstance(f, str) for f in fontes):
         return None
     try:
+        truncadas = cached.get("fontes_truncadas") or []
         return ResultadoBusca(
             ofertas=_deserialize(cached["ofertas"]),
             cache_hit=True,
             fontes_consultadas=list(fontes),
+            fontes_truncadas=[t for t in truncadas if isinstance(t, str)],
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("[orquestrador] cache inválido, ignorando: %s", exc)
         return None
 
 
-async def _buscar_em(adapter: BaseAdapter, req: BuscaRequest) -> list[Oferta] | Exception:
+async def _buscar_em(adapter: BaseAdapter, req: BuscaRequest) -> ResultadoFonte | Exception:
     """Roda uma fonte com o timeout dela; devolve a exceção em vez de levantar."""
     try:
-        return await asyncio.wait_for(adapter.buscar(req), timeout=adapter.timeout_s)
+        r = await asyncio.wait_for(adapter.buscar(req), timeout=adapter.timeout_s)
+        return r if isinstance(r, ResultadoFonte) else ResultadoFonte(ofertas=list(r))
     except asyncio.TimeoutError:
         return TimeoutError(f"{adapter.nome}: sem resposta em {adapter.timeout_s:.0f}s")
     except Exception as exc:  # noqa: BLE001 — a falha é registrada, não propagada
@@ -104,12 +108,15 @@ async def buscar_passagens(req: BuscaRequest, session: AsyncSession) -> Resultad
 
     todas: list[Oferta] = []
     com_falha: list[str] = []
+    truncadas: list[str] = []
     for adapter, resultado in zip(adapters, resultados):
         if isinstance(resultado, Exception):
             logger.warning("[orquestrador] fonte %s falhou: %s", adapter.nome, resultado)
             com_falha.append(adapter.nome)
             continue
-        todas.extend(resultado)
+        if resultado.truncado:
+            truncadas.append(adapter.nome)
+        todas.extend(resultado.ofertas)
 
     # Filtra por programas se o usuário especificou
     if req.programas:
@@ -128,7 +135,7 @@ async def buscar_passagens(req: BuscaRequest, session: AsyncSession) -> Resultad
     if not com_falha:
         await cache_set(
             key,
-            {"ofertas": _serialize(todas), "fontes_consultadas": consultadas},
+            {"ofertas": _serialize(todas), "fontes_consultadas": consultadas, "fontes_truncadas": truncadas},
             ttl=CACHE_TTL_S,
         )
 
@@ -137,4 +144,5 @@ async def buscar_passagens(req: BuscaRequest, session: AsyncSession) -> Resultad
         cache_hit=False,
         fontes_consultadas=consultadas,
         fontes_com_falha=com_falha,
+        fontes_truncadas=truncadas,
     )

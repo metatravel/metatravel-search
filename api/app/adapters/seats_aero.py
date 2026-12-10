@@ -9,7 +9,7 @@ from typing import Optional
 
 import httpx
 
-from app.adapters.base import BaseAdapter, FonteErroHTTP, FonteTimeout
+from app.adapters.base import BaseAdapter, FonteErroHTTP, FonteTimeout, ResultadoFonte
 from app.config import settings
 from app.schemas.busca import BuscaRequest
 from app.schemas.oferta import Cabine, Oferta
@@ -90,44 +90,73 @@ def _build_link_data(slug: str, origem: str, destino: str, data_ida: date) -> st
     return template.format(o=origem, d=destino, dt=data_ida.isoformat())
 
 
+# Paginação do Cached Search (docs: "Pagination"): `cursor` vem na primeira
+# resposta e fica fixo; `skip` = quantidade já recebida. Buscamos até
+# PAGINAS_MAX páginas de PAGINA registros; passando disso o resultado é
+# marcado como truncado e o cliente é avisado. Objetos podem repetir entre
+# páginas, por isso a deduplicação por ID.
+_PAGINA = 1000
+_PAGINAS_MAX = 3
+
+
 class SeatsAeroAdapter(BaseAdapter):
     nome = "seats_aero"
+    timeout_s = 20.0  # até 4 páginas
 
     def configurado(self) -> bool:
         return bool(settings.seats_aero_api_key)
 
-    async def buscar(self, req: BuscaRequest) -> list[Oferta]:
+    async def buscar(self, req: BuscaRequest) -> ResultadoFonte:
         if not settings.seats_aero_api_key:
             print("[seats_aero] SEATS_AERO_API_KEY vazia, pulando")
-            return []
+            return ResultadoFonte()
 
-        params = {
+        params: dict = {
             "origin_airport": req.origem,
             "destination_airport": req.destino,
             "start_date": req.data_ida.isoformat(),
             "end_date": req.data_fim_efetiva.isoformat(),
             "cabin": CABINE_MAP[req.cabine],
-            "take": 100,
+            "take": _PAGINA,
         }
 
+        itens: list[dict] = []
+        vistos: set[str] = set()
+        recebidos = 0
+        truncado = False
         try:
             async with httpx.AsyncClient(timeout=6.0) as client:
-                resp = await client.get(
-                    f"{settings.seats_aero_base_url}/search",
-                    params=params,
-                    headers={"Partner-Authorization": settings.seats_aero_api_key},
-                )
-                resp.raise_for_status()
-                data = resp.json()
+                for _ in range(_PAGINAS_MAX):
+                    resp = await client.get(
+                        f"{settings.seats_aero_base_url}/search",
+                        params=params,
+                        headers={"Partner-Authorization": settings.seats_aero_api_key},
+                    )
+                    resp.raise_for_status()
+                    data = resp.json()
+                    pagina = data.get("data") or []
+                    recebidos += len(pagina)
+                    for item in pagina:
+                        ident = str(item.get("ID") or "")
+                        if ident and ident in vistos:
+                            continue
+                        vistos.add(ident)
+                        itens.append(item)
+                    cursor = data.get("cursor")
+                    if not data.get("hasMore") or len(pagina) < _PAGINA or cursor is None:
+                        break
+                    params = {**params, "cursor": cursor, "skip": recebidos}
+                else:
+                    truncado = True
         except httpx.TimeoutException as exc:
             raise FonteTimeout() from exc
         except httpx.HTTPStatusError as exc:
             print(f"[seats_aero] HTTP {exc.response.status_code}: {exc.response.text[:200]}")
             raise FonteErroHTTP(exc.response.status_code) from exc
 
-        ofertas = self._parse(data, req)
-        print(f"[seats_aero] ok, total={len(ofertas)}")
-        return ofertas
+        ofertas = self._parse({"data": itens}, req)
+        print(f"[seats_aero] ok, total={len(ofertas)} truncado={truncado}")
+        return ResultadoFonte(ofertas=ofertas, truncado=truncado)
 
     def _parse(self, data: dict, req: BuscaRequest) -> list[Oferta]:
         prefix = _CABINE_PREFIX[req.cabine]

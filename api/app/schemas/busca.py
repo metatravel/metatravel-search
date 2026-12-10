@@ -5,7 +5,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.oferta import Cabine, Oferta
 
-INTERVALO_MAX_DIAS = 60
+INTERVALO_MAX_DIAS = 121  # ±60 dias em torno da data escolhida
 
 
 class BuscaRequest(BaseModel):
@@ -14,7 +14,7 @@ class BuscaRequest(BaseModel):
     data_ida: date
     data_fim: Optional[date] = Field(
         default=None,
-        description="Fim do intervalo de datas de ida (inclusive). Vazio = só data_ida. Máximo 60 dias.",
+        description="Fim do intervalo de datas de ida (inclusive). Vazio = só data_ida. Máximo 121 dias.",
     )
     data_volta: Optional[date] = Field(default=None, description="Reservado: ida e volta ainda não é pesquisada")
     cabine: Cabine = Cabine.ECONOMICA
@@ -71,5 +71,9 @@ class BuscaResponse(BaseModel):
     fontes_com_falha: list[str] = Field(
         default_factory=list,
         description="Fontes que não responderam (timeout/erro); o resultado pode estar incompleto",
+    )
+    fontes_truncadas: list[str] = Field(
+        default_factory=list,
+        description="Fontes que tinham mais resultados do que o limite buscado; reduza o intervalo",
     )
     ofertas: list[Oferta]
