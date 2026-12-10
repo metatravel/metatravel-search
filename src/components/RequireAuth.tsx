@@ -18,17 +18,13 @@ const RequireAuth = ({ children }: { children: ReactNode }) => {
   const location = useLocation();
 
   useEffect(() => {
-    let ativo = true;
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (ativo) setEstado(session ? "autenticado" : "anonimo");
-    });
+    // Fonte única de verdade: onAuthStateChange emite INITIAL_SESSION com a sessão
+    // persistida logo ao assinar, e depois cada mudança (login, logout, refresh).
+    // Não combinamos com getSession() para não disputar o estado entre duas promessas.
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (ativo) setEstado(session ? "autenticado" : "anonimo");
+      setEstado(session ? "autenticado" : "anonimo");
     });
-    return () => {
-      ativo = false;
-      subscription.unsubscribe();
-    };
+    return () => subscription.unsubscribe();
   }, []);
 
   if (estado === "verificando") {

@@ -815,6 +815,14 @@ function dataLocalISO(d: Date): string {
  * Datas anteriores a hoje são cortadas; se o intervalo inteiro já passou,
  * devolve null para a tela avisar em vez de buscar outra coisa em silêncio.
  */
+/** "AAAA-MM-DD" que existe de fato no calendário (rejeita 2027-02-31, que Date normalizaria para março). */
+function dataISOValida(v: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const [a, m, d] = v.split("-").map(Number);
+  const dt = new Date(a, m - 1, d);
+  return dt.getFullYear() === a && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+
 function intervaloDatas(dataBase: string, range: number): { inicio: string; fim: string } | null {
   const [a, m, d] = dataBase.split("-").map(Number);
   const somar = (dias: number) => dataLocalISO(new Date(a, m - 1, d + dias));
@@ -1132,9 +1140,10 @@ const Busca = () => {
     if (!origem && !destino && !dataIdaParam) return;
     paramsAplicadosRef.current = true;
     const iata = /^[A-Z]{3}$/;
-    const iso = /^\d{4}-\d{2}-\d{2}$/;
     const cabineOk = (CABINES_ORDER as readonly string[]).includes(cabineParam) ? cabineParam : "economica";
-    if (!iata.test(origem) || !iata.test(destino) || !iso.test(dataIdaParam)) {
+    // dataVolta vazia é válida (só ida); presente mas inválida é erro, não descarte silencioso.
+    const voltaValida = !dataVoltaParam || dataISOValida(dataVoltaParam);
+    if (!iata.test(origem) || !iata.test(destino) || !dataISOValida(dataIdaParam) || !voltaValida) {
       toast.error("Não foi possível refazer a busca: parâmetros inválidos.");
       setSearchParams({}, { replace: true });
       return;
@@ -1144,7 +1153,7 @@ const Busca = () => {
       origens: [origem],
       destinos: [destino],
       dataIda: dataIdaParam,
-      dataVolta: iso.test(dataVoltaParam) ? dataVoltaParam : undefined,
+      dataVolta: dataVoltaParam || undefined,
       cabines: [cabineOk],
       range: 0,
     });
