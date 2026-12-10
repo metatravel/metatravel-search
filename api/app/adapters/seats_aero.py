@@ -148,6 +148,8 @@ class SeatsAeroAdapter(BaseAdapter):
                     )
                     resp.raise_for_status()
                     data = resp.json()
+                    if not isinstance(data, dict) or not isinstance(data.get("data", []), list):
+                        raise ValueError("resposta do seats.aero em formato inesperado")
                 except (httpx.HTTPError, asyncio.TimeoutError, ValueError) as exc:
                     if pagina_n == 0:
                         if isinstance(exc, (httpx.TimeoutException, asyncio.TimeoutError)):

@@ -368,3 +368,43 @@ def test_seats_aero_has_more_sem_cursor_marca_truncado(monkeypatch):
     monkeypatch.setattr(httpx.AsyncClient, "get", _get)
     r = asyncio.run(mod.SeatsAeroAdapter().buscar(_req()))
     assert r.truncado is True and r.ofertas == []
+
+
+@pytest.mark.parametrize("corpo", [[], {"data": "x"}, "texto"])
+def test_seats_aero_formato_inesperado_em_pagina_seguinte_vira_parcial(monkeypatch, corpo):
+    import httpx
+    from app.adapters import seats_aero as mod
+
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+    n = {"v": 0}
+
+    async def _get(self, url, params=None, headers=None):
+        n["v"] += 1
+        if n["v"] == 1:
+            return _pagina_ok(["a1"])
+
+        class R:
+            def raise_for_status(self): pass
+            def json(self): return corpo
+        return R()
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    r = asyncio.run(mod.SeatsAeroAdapter().buscar(_req()))
+    assert len(r.ofertas) == 1 and r.falha_parcial is True
+
+
+def test_seats_aero_formato_inesperado_na_primeira_pagina_propaga(monkeypatch):
+    import httpx
+    from app.adapters import seats_aero as mod
+
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+
+    async def _get(self, url, params=None, headers=None):
+        class R:
+            def raise_for_status(self): pass
+            def json(self): return []
+        return R()
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    with pytest.raises(ValueError):
+        asyncio.run(mod.SeatsAeroAdapter().buscar(_req()))
