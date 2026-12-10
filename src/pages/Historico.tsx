@@ -2,21 +2,11 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
+import { minhasBuscas, type BuscaLogItem as BuscaLog } from "@/lib/api";
 import { toast } from "sonner";
 import { RefreshCw, History } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-
-interface BuscaLog {
-  id: number;
-  origem: string;
-  destino: string;
-  data_ida: string;
-  data_volta: string | null;
-  cabine: string;
-  total_ofertas: number;
-  criado_em: string;
-}
 
 const cabineLabel: Record<string, string> = {
   economica: "Econômica",
@@ -38,13 +28,12 @@ const Historico = () => {
         navigate("/login");
         return;
       }
-      const { data, error } = await supabase
-        .from("buscas_log")
-        .select("*")
-        .order("criado_em", { ascending: false })
-        .limit(30);
-      if (error) toast.error(error.message);
-      else setBuscas((data as BuscaLog[]) ?? []);
+      try {
+        const resp = await minhasBuscas(1, 30);
+        setBuscas(resp.items);
+      } catch (err: any) {
+        toast.error(err?.message ?? "Erro ao carregar histórico.");
+      }
       setLoading(false);
     };
     check();

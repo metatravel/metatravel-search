@@ -3,10 +3,13 @@ Endpoint de voos detalhados de uma rota/data/programa.
 A fonte (seats.aero hoje) fica atrás de app.adapters; este módulo não
 conhece fornecedor.
 """
-from fastapi import APIRouter, HTTPException, Query
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Query
 
 from app.adapters.base import FonteErroHTTP, FonteTimeout
 from app.adapters.registry import fonte_detalhe
+from app.auth import require_cotador
 from app.schemas.trip import BookingLink, Segmento, Trip  # noqa: F401 (reexport)
 
 router = APIRouter()
@@ -19,6 +22,7 @@ async def get_trips(
     data: str = Query(..., pattern=r"^\d{4}-\d{2}-\d{2}$", description="YYYY-MM-DD"),
     cabine: str = Query(default="economica"),
     programa: str = Query(default="", pattern=r"^[a-z_]{0,32}$"),
+    _user: UUID = Depends(require_cotador),
 ) -> list[Trip]:
     """Retorna voos disponíveis da fonte de dados ativa."""
     fonte = fonte_detalhe()

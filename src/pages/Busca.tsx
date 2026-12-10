@@ -6,6 +6,7 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import type { BuscaResponse, Oferta, Trip } from "@/lib/api";
 import { buscarPassagens, fetchTrips } from "@/lib/api";
+import { toast } from "sonner";
 import { converterParaBRL, useCotacoes } from "@/lib/cotacoes";
 import type { Cotacoes } from "@/lib/cotacoes";
 
@@ -662,6 +663,7 @@ function DetailModal({
     setTrips([]);
     fetchTrips(row.origem, row.destino, row.data_ida, activeCabine, row.programa)
       .then(setTrips)
+      .catch((err: any) => toast.error(err?.message ?? "Erro ao carregar voos."))
       .finally(() => setLoadingTrips(false));
   }, [row.origem, row.destino, row.data_ida, activeCabine, row.programa]);
 

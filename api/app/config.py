@@ -12,6 +12,9 @@ class Settings(BaseSettings):
     app_debug: bool = False
 
     database_url: str = ""
+    db_connect_timeout_s: float = 5.0
+    db_command_timeout_s: float = 10.0
+
     supabase_url: str = ""
     supabase_jwt_secret: str = ""
     supabase_service_key: str = ""
@@ -24,6 +27,11 @@ class Settings(BaseSettings):
     # UUIDs (Supabase auth.users.id) com acesso ao painel admin, separados por vírgula.
     # Vazio = ninguém é admin (fail closed). Alternativa: app_metadata.role = "admin" no Supabase.
     admin_user_ids: str = ""
+
+    # Papéis (app_metadata.role) autorizados a cotar: /api/busca e /api/trips.
+    # O projeto Supabase é compartilhado com o portal; só quem tem um destes
+    # papéis usa o buscador. Admin sempre pode.
+    roles_cotacao: str = "cotador,admin"
 
     duffel_api_key: str = ""
 

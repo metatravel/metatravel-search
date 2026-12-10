@@ -7,12 +7,11 @@ Rate limit por IP via Upstash Redis.
 import time
 from typing import Optional
 
-import jwt
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from app.config import settings
+from app.auth import _decode
 from app.services.cache import _get_client
 
 _LIMIT_ANONIMO = 10
@@ -41,14 +40,8 @@ def _is_authenticated(request: Request) -> bool:
     auth = request.headers.get("Authorization", "")
     if not auth.startswith("Bearer "):
         return False
-    token = auth[7:]
     try:
-        jwt.decode(
-            token,
-            settings.supabase_jwt_secret,
-            algorithms=["HS256"],
-            audience="authenticated",
-        )
+        _decode(auth[7:])  # aceita HS256 e ES256/RS256 (JWKS), como o resto da API
         return True
     except Exception:
         return False

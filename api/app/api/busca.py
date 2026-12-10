@@ -1,11 +1,12 @@
 import asyncio
 from typing import Optional
 from uuid import UUID
+from contextlib import suppress
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth import get_current_user_optional
+from app.auth import require_cotador
 from app.database import AsyncSessionLocal, get_session
 from app.models.milhas import BuscaLog
 from app.schemas.busca import BuscaRequest, BuscaResponse
@@ -41,13 +42,15 @@ async def _gravar_log(
 async def busca(
     req: BuscaRequest,
     session: AsyncSession = Depends(get_session),
-    user_id: Optional[UUID] = Depends(get_current_user_optional),
+    user_id: UUID = Depends(require_cotador),
 ) -> BuscaResponse:
     ofertas, cache_hit = await buscar_passagens(req, session)
 
-    # Grava log sem bloquear a resposta (só em cache miss para não duplicar)
+    # Grava o log antes de responder: em serverless uma task solta pode nunca rodar.
+    # Falha no log não derruba a busca.
     if not cache_hit:
-        asyncio.create_task(_gravar_log(req, user_id, len(ofertas)))
+        with suppress(Exception):
+            await asyncio.wait_for(_gravar_log(req, user_id, len(ofertas)), timeout=5)
 
     return BuscaResponse(
         origem=req.origem,

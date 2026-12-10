@@ -1,7 +1,8 @@
 # Schema real do Supabase
 
-Gerado via SQL Editor → information_schema.columns em 2026-04-09.
-
+Projeto `metatravel-portal` (okimwiurttfjzwtviaap), schema **`metatravel`** desde 10/12/2026.
+Migration: `supabase/migrations/20261210050000_schema_metatravel.sql`.
+O schema não é exposto no PostgREST; o frontend só acessa via API.
 ## programas_milhas
 
 | coluna              | tipo                     | nullable | default  |
