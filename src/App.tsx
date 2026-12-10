@@ -3,7 +3,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { BrowserRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
-import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import Index from "./pages/Index";
 import Busca from "./pages/Busca";
@@ -13,6 +12,7 @@ import Historico from "./pages/Historico";
 import Admin from "./pages/Admin";
 import DefinirSenha from "./pages/DefinirSenha";
 import NotFound from "./pages/NotFound";
+import RequireAuth from "./components/RequireAuth";
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null };
@@ -53,18 +53,17 @@ const App = () => (
   <ErrorBoundary>
   <QueryClientProvider client={queryClient}>
     <TooltipProvider>
-      <Toaster />
       <Sonner />
       <BrowserRouter>
         <RedirecionaLinksDeAuth />
         <Routes>
           <Route path="/" element={<Index />} />
-          <Route path="/busca" element={<Busca />} />
+          <Route path="/busca" element={<RequireAuth><Busca /></RequireAuth>} />
           <Route path="/login" element={<Login />} />
           <Route path="/cadastro" element={<Cadastro />} />
           <Route path="/definir-senha" element={<DefinirSenha />} />
-          <Route path="/historico" element={<Historico />} />
-          <Route path="/admin" element={<Admin />} />
+          <Route path="/historico" element={<RequireAuth><Historico /></RequireAuth>} />
+          <Route path="/admin" element={<RequireAuth><Admin /></RequireAuth>} />
           <Route path="*" element={<NotFound />} />
         </Routes>
       </BrowserRouter>

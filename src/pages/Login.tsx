@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,6 +11,11 @@ import { Plane } from "lucide-react";
 
 const Login = () => {
   const navigate = useNavigate();
+  const location = useLocation();
+  // Rota de onde o usuário veio (RequireAuth). Só aceitamos caminho interno, nunca URL externa.
+  const from = (location.state as { from?: unknown } | null)?.from;
+  const destinoAposLogin =
+    typeof from === "string" && /^\/(?![/\\])/.test(from) ? from : "/busca";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -36,7 +41,7 @@ const Login = () => {
       toast.error(error.message);
     } else {
       toast.success("Login realizado!");
-      navigate("/busca");
+      navigate(destinoAposLogin, { replace: true });
     }
   };
 
