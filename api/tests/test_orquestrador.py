@@ -16,7 +16,7 @@ from app.adapters import registry  # noqa: E402
 from app.adapters.base import BaseAdapter, FonteErroHTTP, ResultadoFonte  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.schemas.busca import BuscaRequest  # noqa: E402
-from app.schemas.oferta import Cabine, Oferta  # noqa: E402
+from app.schemas.oferta import Cabine, Oferta, Sentido  # noqa: E402
 from app.services import orquestrador  # noqa: E402
 
 
@@ -408,3 +408,47 @@ def test_seats_aero_formato_inesperado_na_primeira_pagina_propaga(monkeypatch):
     monkeypatch.setattr(httpx.AsyncClient, "get", _get)
     with pytest.raises(ValueError):
         asyncio.run(mod.SeatsAeroAdapter().buscar(_req()))
+
+
+class _Eco(BaseAdapter):
+    """Devolve uma oferta com a rota pedida, para ver ida e volta separadas."""
+    nome = "eco"
+
+    async def buscar(self, req):
+        o = _oferta("smiles", self.nome)
+        o.origem, o.destino, o.data_ida = req.origem, req.destino, req.data_ida
+        return [o]
+
+
+def test_ida_e_volta_busca_os_dois_trechos(ambiente, monkeypatch):
+    monkeypatch.setitem(registry._DISPONIVEIS, "eco", _Eco)
+    monkeypatch.setattr(settings, "fontes_disponibilidade", "eco")
+    ida = date.today() + timedelta(days=30)
+    r = asyncio.run(orquestrador.buscar_passagens(_req(data_volta=ida + timedelta(days=10)), _Sessao()))
+    assert len(r.ofertas) == 2
+    por_sentido = {o.sentido: o for o in r.ofertas}
+    assert por_sentido[Sentido.IDA].origem == "GRU" and por_sentido[Sentido.IDA].destino == "MIA"
+    assert por_sentido[Sentido.VOLTA].origem == "MIA" and por_sentido[Sentido.VOLTA].destino == "GRU"
+    assert por_sentido[Sentido.VOLTA].data_ida == ida + timedelta(days=10)
+    assert r.fontes_consultadas == ["eco"] and r.fontes_com_falha == []
+
+
+def test_so_ida_nao_busca_volta(ambiente, monkeypatch):
+    monkeypatch.setitem(registry._DISPONIVEIS, "eco", _Eco)
+    monkeypatch.setattr(settings, "fontes_disponibilidade", "eco")
+    r = asyncio.run(orquestrador.buscar_passagens(_req(), _Sessao()))
+    assert len(r.ofertas) == 1 and r.ofertas[0].sentido == Sentido.IDA
+
+
+def test_chave_de_cache_distingue_ida_e_volta():
+    a = orquestrador._cache_key(_req())
+    b = orquestrador._cache_key(_req(data_volta=date.today() + timedelta(days=40)))
+    assert a != b
+
+
+def test_seats_aero_le_ultima_visualizacao_da_fonte():
+    from app.adapters import seats_aero as mod
+    assert mod._parse_visto_em({"ComputedLastSeen": "2026-12-01T10:20:30Z"}) == __import__("datetime").datetime(2026, 12, 1, 10, 20, 30)
+    assert mod._parse_visto_em({"UpdatedAt": "2026-12-01T07:20:30-03:00"}) == __import__("datetime").datetime(2026, 12, 1, 10, 20, 30)
+    assert mod._parse_visto_em({"UpdatedAt": "lixo"}) is None
+    assert mod._parse_visto_em({}) is None

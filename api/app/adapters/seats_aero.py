@@ -3,7 +3,7 @@ Adapter para a Partner API do seats.aero (Cached Search).
 Docs: https://developers.seats.aero/reference/cached-search
 """
 import asyncio
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Optional
 
@@ -98,6 +98,25 @@ def _build_link_data(slug: str, origem: str, destino: str, data_ida: date) -> st
 _PAGINA = 1000
 _PAGINAS_MAX = 3
 _TIMEOUT_PAGINA_S = 8.0
+
+
+def _parse_visto_em(item: dict) -> datetime | None:
+    """
+    Última vez que o seats.aero viu a disponibilidade: ComputedLastSeen (quando
+    presente) ou UpdatedAt. Devolve naive em UTC, como o resto do sistema.
+    """
+    for campo in ("ComputedLastSeen", "UpdatedAt"):
+        bruto = item.get(campo)
+        if not bruto or not isinstance(bruto, str):
+            continue
+        try:
+            dt = datetime.fromisoformat(bruto.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if dt.tzinfo is not None:
+            dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
+        return dt
+    return None
 
 
 class SeatsAeroAdapter(BaseAdapter):
@@ -213,12 +232,16 @@ class SeatsAeroAdapter(BaseAdapter):
                 direto = bool(item.get(f"{prefix}Direct") or item.get(f"{prefix}DirectRaw"))
                 paradas = 0 if direto else 1
 
+                oferta_kwargs = {}
+                visto_em = _parse_visto_em(item)
+                if visto_em is not None:
+                    oferta_kwargs["atualizado_em"] = visto_em
+
                 ofertas.append(
                     Oferta(
                         origem=origem,
                         destino=destino,
                         data_ida=date.fromisoformat(item["Date"]),
-                        data_volta=req.data_volta,
                         cia_aerea=cia,
                         cabine=req.cabine,
                         paradas=paradas,
@@ -228,6 +251,7 @@ class SeatsAeroAdapter(BaseAdapter):
                         taxas_valor=taxas_valor,
                         link_reserva=item.get("URL") or _build_link_data(source_slug, origem, destino, date.fromisoformat(item["Date"])),
                         fonte=self.nome,
+                        **oferta_kwargs,
                     )
                 )
             except (KeyError, ValueError, TypeError) as exc:

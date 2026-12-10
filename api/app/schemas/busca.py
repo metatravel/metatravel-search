@@ -16,7 +16,8 @@ class BuscaRequest(BaseModel):
         default=None,
         description="Fim do intervalo de datas de ida (inclusive). Vazio = só data_ida. Máximo 121 dias.",
     )
-    data_volta: Optional[date] = Field(default=None, description="Reservado: ida e volta ainda não é pesquisada")
+    data_volta: Optional[date] = Field(default=None, description="Data da volta; preenchida, pesquisa também destino→origem")
+    data_volta_fim: Optional[date] = Field(default=None, description="Fim do intervalo da volta (inclusive). Máximo 121 dias.")
     cabine: Cabine = Cabine.ECONOMICA
     adultos: int = Field(default=1, ge=1, le=9)
     programas: list[str] = Field(default_factory=list, description="Slugs dos programas; vazio = todos")
@@ -46,6 +47,13 @@ class BuscaRequest(BaseModel):
     def datas_validas(self) -> "BuscaRequest":
         if self.data_volta is not None and self.data_volta < self.data_ida:
             raise ValueError("data_volta deve ser maior ou igual a data_ida")
+        if self.data_volta_fim is not None:
+            if self.data_volta is None:
+                raise ValueError("data_volta_fim exige data_volta")
+            if self.data_volta_fim < self.data_volta:
+                raise ValueError("data_volta_fim deve ser maior ou igual a data_volta")
+            if (self.data_volta_fim - self.data_volta).days > INTERVALO_MAX_DIAS:
+                raise ValueError(f"intervalo máximo de {INTERVALO_MAX_DIAS} dias")
         if self.data_fim is not None:
             if self.data_fim < self.data_ida:
                 raise ValueError("data_fim deve ser maior ou igual a data_ida")
@@ -57,6 +65,19 @@ class BuscaRequest(BaseModel):
     def data_fim_efetiva(self) -> date:
         return self.data_fim or self.data_ida
 
+    def trecho_volta(self) -> "BuscaRequest | None":
+        """Requisição equivalente para o trecho de volta (destino→origem), ou None."""
+        if self.data_volta is None:
+            return None
+        return self.model_copy(update={
+            "origem": self.destino,
+            "destino": self.origem,
+            "data_ida": self.data_volta,
+            "data_fim": self.data_volta_fim,
+            "data_volta": None,
+            "data_volta_fim": None,
+        })
+
 
 class BuscaResponse(BaseModel):
     origem: str
@@ -64,6 +85,7 @@ class BuscaResponse(BaseModel):
     data_ida: date
     data_fim: Optional[date] = None
     data_volta: Optional[date] = None
+    data_volta_fim: Optional[date] = None
     cabine: Cabine
     total: int
     cache_hit: bool = False

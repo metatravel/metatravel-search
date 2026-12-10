@@ -87,7 +87,7 @@ type CabineInfo = {
 
 type ResultRow = {
   key: string; data_ida: string; atualizado_em: string;
-  programa: string; origem: string; destino: string;
+  programa: string; origem: string; destino: string; sentido: "ida" | "volta";
   cabines: Partial<Record<string, CabineInfo>>;
 };
 
@@ -142,7 +142,7 @@ function groupOfertas(ofertas: Oferta[]): ResultRow[] {
   for (const o of ofertas) {
     const key = `${o.data_ida}|${o.programa}|${o.origem}|${o.destino}`;
     if (!map.has(key)) {
-      map.set(key, { key, data_ida: o.data_ida, atualizado_em: o.atualizado_em, programa: o.programa, origem: o.origem, destino: o.destino, cabines: {} });
+      map.set(key, { key, data_ida: o.data_ida, atualizado_em: o.atualizado_em, programa: o.programa, origem: o.origem, destino: o.destino, sentido: o.sentido ?? "ida", cabines: {} });
     }
     const row = map.get(key)!;
     row.cabines[o.cabine] = {
@@ -825,7 +825,7 @@ function intervaloDatas(dataBase: string, range: number): { inicio: string; fim:
 const BUSCAS_SIMULTANEAS = 4;
 const ESPACAMENTO_BUSCAS_MS = 2000;
 
-type SavedSearch = { origens: string[]; destinos: string[]; dataIda: string; cabines: string[]; range?: number };
+type SavedSearch = { origens: string[]; destinos: string[]; dataIda: string; dataVolta?: string; cabines: string[]; range?: number };
 
 const LS_KEY = "mt_recent_searches";
 const MAX_RECENTES = 3;
@@ -837,7 +837,8 @@ function loadRecentes(): SavedSearch[] {
 function saveRecente(s: SavedSearch) {
   const prev = loadRecentes().filter(
     (r) => !(r.origens.join() === s.origens.join() && r.destinos.join() === s.destinos.join() &&
-             r.dataIda === s.dataIda && r.cabines.slice().sort().join() === s.cabines.slice().sort().join() &&
+             r.dataIda === s.dataIda && (r.dataVolta ?? "") === (s.dataVolta ?? "") &&
+             r.cabines.slice().sort().join() === s.cabines.slice().sort().join() &&
              (r.range ?? 0) === (s.range ?? 0))
   );
   localStorage.setItem(LS_KEY, JSON.stringify([s, ...prev].slice(0, MAX_RECENTES)));
@@ -857,6 +858,7 @@ const Busca = () => {
   const [origens, setOrigens] = useState<string[]>([]);
   const [destinos, setDestinos] = useState<string[]>([]);
   const [dataIda, setDataIda] = useState("");
+  const [dataVolta, setDataVolta] = useState("");
   const [cabines, setCabines] = useState<string[]>(["economica"]);
   const [range, setRange] = useState(0);
   const [showCabineRange, setShowCabineRange] = useState(false);
@@ -1001,6 +1003,7 @@ const Busca = () => {
     const _destinos = overrides?.destinos ?? destinos;
     const _dataIda = overrides?.dataIda ?? dataIda;
     const _cabines = overrides?.cabines ?? cabines;
+    const _dataVolta = overrides ? (overrides.dataVolta ?? "") : dataVolta;
     // Busca salva sem range (formato antigo) é busca de data exata, não o range atual da tela.
     const _range = overrides ? (overrides.range ?? 0) : range;
     if (!_origens.length || !_destinos.length || !_dataIda || !_cabines.length) return;
@@ -1023,13 +1026,25 @@ const Busca = () => {
         throw new Error("A data escolhida já passou. Informe uma data a partir de hoje.");
       }
       const { inicio, fim } = intervalo;
+      let volta: { inicio: string; fim: string } | null = null;
+      if (_dataVolta) {
+        if (_dataVolta < _dataIda) throw new Error("A data de volta precisa ser igual ou posterior à data de ida.");
+        volta = intervaloDatas(_dataVolta, _range);
+        if (!volta) throw new Error("A data de volta já passou.");
+        // a volta nunca começa antes do primeiro dia de ida
+        if (volta.inicio < inicio) volta = { ...volta, inicio };
+      }
       const combos = _origens.flatMap((o) =>
         _destinos.flatMap((d) => _cabines.map((c) => [o, d, c] as [string, string, string]))
       );
       setProgresso({ feitas: 0, total: combos.length });
       const settled = await emFila(
         combos.map(([o, d, c]) => () =>
-          buscarPassagens({ origem: o, destino: d, data_ida: inicio, data_fim: _range > 0 ? fim : undefined, cabine: c })
+          buscarPassagens({
+            origem: o, destino: d, cabine: c,
+            data_ida: inicio, data_fim: _range > 0 ? fim : undefined,
+            data_volta: volta?.inicio, data_volta_fim: volta && _range > 0 ? volta.fim : undefined,
+          })
         ),
         BUSCAS_SIMULTANEAS,
         (feitas, total) => setProgresso({ feitas, total }),
@@ -1048,7 +1063,8 @@ const Busca = () => {
         destino: _destinos.join(","),
         data_ida: inicio,
         data_fim: _range > 0 ? fim : null,
-        data_volta: null,
+        data_volta: volta?.inicio ?? null,
+        data_volta_fim: volta && _range > 0 ? volta.fim : null,
         cabine: _cabines[0],
         total: results.reduce((s, r) => s + r.total, 0),
         ofertas: results.flatMap((r) => r.ofertas),
@@ -1071,7 +1087,7 @@ const Busca = () => {
       if (fontesTruncadas.length > 0) {
         toast.warning("Há mais resultados do que o limite da busca. Reduza o intervalo de datas para ver tudo.");
       }
-      saveRecente({ origens: _origens, destinos: _destinos, dataIda: _dataIda, cabines: _cabines, range: _range });
+      saveRecente({ origens: _origens, destinos: _destinos, dataIda: _dataIda, dataVolta: _dataVolta || undefined, cabines: _cabines, range: _range });
       setRecentes(loadRecentes());
     } catch (err: any) {
       setError(err.message || "Erro ao buscar passagens. Tente novamente.");
@@ -1090,6 +1106,7 @@ const Busca = () => {
     setOrigens(s.origens);
     setDestinos(s.destinos);
     setDataIda(s.dataIda);
+    setDataVolta(s.dataVolta ?? "");
     setCabines(s.cabines);
     setRange(s.range ?? 0);
     setShowRecentes(false);
@@ -1131,6 +1148,19 @@ const Busca = () => {
                 onChange={(e) => setDataIda(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter") handleBuscar(); }}
                 className="border border-border rounded-lg px-3 py-2 text-sm bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-ring h-[38px]"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs font-medium text-muted-foreground">Volta <span className="font-normal">(opcional)</span></label>
+              <input
+                type="date"
+                value={dataVolta}
+                min={dataIda || undefined}
+                onChange={(e) => setDataVolta(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter") handleBuscar(); }}
+                className="border border-border rounded-lg px-3 py-2 text-sm bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-ring h-[38px]"
+                aria-label="Data de volta (opcional)"
               />
             </div>
 
@@ -1496,7 +1526,19 @@ const Busca = () => {
                                   {nome}
                                 </span>
                               </td>
-                              <td className="px-4 py-3 font-mono font-semibold text-blue-500">{row.origem}</td>
+                              <td className="px-4 py-3 font-mono font-semibold text-blue-500">
+                                <span className="inline-flex items-center gap-1.5">
+                                  {row.origem}
+                                  {resultado?.data_volta && (
+                                    <span
+                                      className={`text-[10px] font-sans font-medium px-1.5 py-0.5 rounded ${row.sentido === "volta" ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200" : "bg-muted text-muted-foreground"}`}
+                                      title={row.sentido === "volta" ? "Trecho de volta" : "Trecho de ida"}
+                                    >
+                                      {row.sentido === "volta" ? "volta" : "ida"}
+                                    </span>
+                                  )}
+                                </span>
+                              </td>
                               <td className="px-4 py-3 font-mono font-semibold text-blue-500">{row.destino}</td>
                               {CABINES_ORDER.map((cabineCol) => {
                                 const info = row.cabines[cabineCol];

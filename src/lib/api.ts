@@ -53,6 +53,9 @@ export interface Oferta {
   custo_total_brl: number | null;
   link_reserva: string | null;
   fonte: string;
+  /** "ida" = origem→destino; "volta" = destino→origem (só em buscas de ida e volta). */
+  sentido: "ida" | "volta";
+  /** Quando a fonte viu a disponibilidade pela última vez. */
   atualizado_em: string;
   // Campos CPM (Duffel)
   preco_cash_brl: number | null;
@@ -70,6 +73,7 @@ export interface BuscaResponse {
   data_ida: string;
   data_fim?: string | null;
   data_volta: string | null;
+  data_volta_fim?: string | null;
   cabine: string;
   total: number;
   cache_hit: boolean;
@@ -86,9 +90,12 @@ export interface BuscaRequest {
   origem: string;
   destino: string;
   data_ida: string;
-  /** Fim do intervalo de datas de ida (inclusive). Vazio = só data_ida. Máximo 60 dias. */
+  /** Fim do intervalo de datas de ida (inclusive). Vazio = só data_ida. Máximo 121 dias. */
   data_fim?: string;
+  /** Data da volta: preenchida, a API pesquisa também destino→origem. */
   data_volta?: string;
+  /** Fim do intervalo da volta (inclusive). */
+  data_volta_fim?: string;
   cabine: string;
   adultos?: number;
   programas?: string[];

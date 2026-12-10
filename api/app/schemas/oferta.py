@@ -13,11 +13,17 @@ class Cabine(str, Enum):
     PRIMEIRA = "primeira"
 
 
+class Sentido(str, Enum):
+    IDA = "ida"
+    VOLTA = "volta"
+
+
 class Oferta(BaseModel):
     origem: str = Field(..., description="Código IATA de origem")
     destino: str = Field(..., description="Código IATA de destino")
-    data_ida: date
+    data_ida: date = Field(..., description="Data do voo desta oferta (na volta, é a data da volta)")
     data_volta: Optional[date] = None
+    sentido: Sentido = Field(default=Sentido.IDA, description="ida = origem→destino; volta = destino→origem")
 
     cia_aerea: str
     cabine: Cabine
@@ -44,4 +50,7 @@ class Oferta(BaseModel):
 
     link_reserva: Optional[str] = None
     fonte: str
-    atualizado_em: datetime = Field(default_factory=datetime.utcnow)
+    atualizado_em: datetime = Field(
+        default_factory=datetime.utcnow,
+        description="Quando a fonte viu esta disponibilidade pela última vez (não a hora da busca)",
+    )

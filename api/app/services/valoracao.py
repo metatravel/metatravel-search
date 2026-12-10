@@ -49,6 +49,7 @@ async def _cotacoes_vigentes(session: AsyncSession) -> dict[str, Decimal]:
                c.valor_brl
         FROM   {SCHEMA}.programas_milhas p
         JOIN   {SCHEMA}.cotacoes_milheiro c ON c.programa_id = p.id
+        WHERE  p.ativo
         ORDER  BY p.slug, c.vigente_desde DESC
     """)
     try:
