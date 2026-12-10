@@ -447,8 +447,17 @@ def test_chave_de_cache_distingue_ida_e_volta():
 
 
 def test_seats_aero_le_ultima_visualizacao_da_fonte():
+    from datetime import datetime, timezone
     from app.adapters import seats_aero as mod
-    assert mod._parse_visto_em({"ComputedLastSeen": "2026-12-01T10:20:30Z"}) == __import__("datetime").datetime(2026, 12, 1, 10, 20, 30)
-    assert mod._parse_visto_em({"UpdatedAt": "2026-12-01T07:20:30-03:00"}) == __import__("datetime").datetime(2026, 12, 1, 10, 20, 30)
+    esperado = datetime(2026, 12, 1, 10, 20, 30, tzinfo=timezone.utc)
+    assert mod._parse_visto_em({"ComputedLastSeen": "2026-12-01T10:20:30Z"}) == esperado
+    assert mod._parse_visto_em({"UpdatedAt": "2026-12-01T07:20:30-03:00"}) == esperado
+    assert mod._parse_visto_em({"UpdatedAt": "2026-12-01T10:20:30"}) == esperado  # sem fuso = UTC
+    assert mod._parse_visto_em({"UpdatedAt": "2026-12-01T10:20:30Z"}).tzinfo is not None
     assert mod._parse_visto_em({"UpdatedAt": "lixo"}) is None
     assert mod._parse_visto_em({}) is None
+
+
+def test_atualizado_em_serializa_com_fuso():
+    o = _oferta("smiles", "boa")
+    assert o.model_dump(mode="json")["atualizado_em"].endswith(("+00:00", "Z"))

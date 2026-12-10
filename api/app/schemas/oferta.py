@@ -1,4 +1,4 @@
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from enum import Enum
 from typing import Optional
@@ -51,6 +51,6 @@ class Oferta(BaseModel):
     link_reserva: Optional[str] = None
     fonte: str
     atualizado_em: datetime = Field(
-        default_factory=datetime.utcnow,
+        default_factory=lambda: datetime.now(timezone.utc),
         description="Quando a fonte viu esta disponibilidade pela última vez (não a hora da busca)",
     )

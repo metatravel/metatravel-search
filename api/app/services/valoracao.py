@@ -15,7 +15,7 @@ from app.schemas.oferta import Oferta
 from app.services.cache import cache_get, cache_set
 from app.services.ptax import get_ptax_brl
 
-_REDIS_KEY = "cotacoes:vigor:all"
+_REDIS_KEY = "cotacoes:vigor:v2"  # v2: só programas ativos
 _REDIS_TTL = 300  # 5 minutos
 
 # Cache em memória: usa dict mutável para evitar 'global' em async

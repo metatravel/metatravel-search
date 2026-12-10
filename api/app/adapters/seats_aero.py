@@ -103,7 +103,8 @@ _TIMEOUT_PAGINA_S = 8.0
 def _parse_visto_em(item: dict) -> datetime | None:
     """
     Última vez que o seats.aero viu a disponibilidade: ComputedLastSeen (quando
-    presente) ou UpdatedAt. Devolve naive em UTC, como o resto do sistema.
+    presente) ou UpdatedAt. Devolve datetime com fuso (UTC), para que a resposta
+    JSON leve o offset e o navegador não interprete como hora local.
     """
     for campo in ("ComputedLastSeen", "UpdatedAt"):
         bruto = item.get(campo)
@@ -113,9 +114,9 @@ def _parse_visto_em(item: dict) -> datetime | None:
             dt = datetime.fromisoformat(bruto.replace("Z", "+00:00"))
         except ValueError:
             continue
-        if dt.tzinfo is not None:
-            dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
-        return dt
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)  # seats.aero fala UTC
+        return dt.astimezone(timezone.utc)
     return None
 
 

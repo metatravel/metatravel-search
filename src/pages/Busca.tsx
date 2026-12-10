@@ -140,7 +140,7 @@ function layoverMinutes(arr: string, dep: string): number {
 function groupOfertas(ofertas: Oferta[]): ResultRow[] {
   const map = new Map<string, ResultRow>();
   for (const o of ofertas) {
-    const key = `${o.data_ida}|${o.programa}|${o.origem}|${o.destino}`;
+    const key = `${o.sentido ?? "ida"}|${o.data_ida}|${o.programa}|${o.origem}|${o.destino}`;
     if (!map.has(key)) {
       map.set(key, { key, data_ida: o.data_ida, atualizado_em: o.atualizado_em, programa: o.programa, origem: o.origem, destino: o.destino, sentido: o.sentido ?? "ida", cabines: {} });
     }

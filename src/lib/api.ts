@@ -259,7 +259,8 @@ export async function adminHistoricoCotacoes(programaId: number): Promise<Cotaca
 export async function buscarPassagens(body: BuscaRequest): Promise<BuscaResponse> {
   const authHeaders = await getAuthHeaders();
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 30_000);
+  // A API pode levar até 60 s (fontes paginadas + ida e volta); o navegador espera um pouco mais.
+  const timeout = setTimeout(() => controller.abort(), 65_000);
 
   try {
     const res = await fetch(`${API_BASE}/busca`, {
