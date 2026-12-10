@@ -59,22 +59,38 @@ class _Sessao:
         return R()
 
 
+class _CacheFake:
+    """Substitui cache_get/cache_set do orquestrador: tudo em memória, isolado por teste."""
+
+    def __init__(self):
+        self.dados: dict = {}
+
+    async def get(self, key):
+        return self.dados.get(key)
+
+    async def set(self, key, value, ttl=900):
+        self.dados[key] = value
+        return True
+
+
 @pytest.fixture
 def ambiente(monkeypatch):
+    from app.services import cache as cache_mod
+    from app.services import valoracao
+
     monkeypatch.setattr(settings, "upstash_redis_rest_url", "")
     monkeypatch.setattr(settings, "upstash_redis_rest_token", "")
+    monkeypatch.setattr(cache_mod, "_client", None)
+    monkeypatch.setattr(valoracao, "_mem", {"cotacoes": {}, "ts": 0.0})
     monkeypatch.setattr(registry, "_cache", {})
     monkeypatch.setitem(registry._DISPONIVEIS, "boa", _Boa)
     monkeypatch.setitem(registry._DISPONIVEIS, "lenta", _Lenta)
     monkeypatch.setitem(registry._DISPONIVEIS, "quebrada", _Quebrada)
-    gravados: dict = {}
 
-    async def _set(key, value, ttl=900):
-        gravados[key] = value
-
-    monkeypatch.setattr(orquestrador, "cache_set", _set)
-    monkeypatch.setattr(orquestrador, "_cotacoes_mem_reset", None, raising=False)
-    return gravados
+    fake = _CacheFake()
+    monkeypatch.setattr(orquestrador, "cache_get", fake.get)
+    monkeypatch.setattr(orquestrador, "cache_set", fake.set)
+    return fake.dados
 
 
 def _req(**extra) -> BuscaRequest:
@@ -136,3 +152,41 @@ def test_valoracao_sem_cambio_nao_inventa_taxa_zero(ambiente, monkeypatch):
     assert res.cotacao_milheiro_brl == Decimal("16.00")
     assert res.taxas_brl is None
     assert res.custo_total_brl is None
+
+
+def test_cache_hit_devolve_sem_consultar_fontes(ambiente, monkeypatch):
+    monkeypatch.setattr(settings, "fontes_disponibilidade", "boa")
+    primeira = asyncio.run(orquestrador.buscar_passagens(_req(), _Sessao()))
+    assert primeira.cache_hit is False
+    monkeypatch.setattr(settings, "fontes_disponibilidade", "quebrada")  # se consultar, falha
+    monkeypatch.setattr(registry, "_cache", {})
+    segunda = asyncio.run(orquestrador.buscar_passagens(_req(), _Sessao()))
+    assert segunda.cache_hit is True
+    assert [o.programa for o in segunda.ofertas] == ["smiles"]
+    assert segunda.fontes_consultadas == ["boa"]
+
+
+def test_cache_invalido_conta_como_miss(ambiente, monkeypatch):
+    monkeypatch.setattr(settings, "fontes_disponibilidade", "boa")
+    key = orquestrador._cache_key(_req())
+    ambiente[key] = [{"formato": "antigo"}]  # lista, não dict
+    r = asyncio.run(orquestrador.buscar_passagens(_req(), _Sessao()))
+    assert r.cache_hit is False and len(r.ofertas) == 1
+    ambiente[key] = {"ofertas": [{"lixo": True}]}  # dict com oferta inválida
+    r = asyncio.run(orquestrador.buscar_passagens(_req(), _Sessao()))
+    assert r.cache_hit is False and len(r.ofertas) == 1
+
+
+def test_sem_fonte_configurada_nao_cacheia(ambiente, monkeypatch):
+    monkeypatch.setattr(settings, "fontes_disponibilidade", "nao_existe")
+    r = asyncio.run(orquestrador.buscar_passagens(_req(), _Sessao()))
+    assert r.ofertas == [] and r.fontes_consultadas == []
+    assert ambiente == {}
+
+
+def test_todas_as_fontes_falhando_e_informado(ambiente, monkeypatch):
+    monkeypatch.setattr(settings, "fontes_disponibilidade", "quebrada,lenta")
+    r = asyncio.run(orquestrador.buscar_passagens(_req(), _Sessao()))
+    assert r.ofertas == []
+    assert sorted(r.fontes_com_falha) == ["lenta", "quebrada"]
+    assert ambiente == {}

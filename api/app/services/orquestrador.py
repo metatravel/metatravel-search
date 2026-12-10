@@ -23,6 +23,9 @@ from app.services.valoracao import valorar_ofertas
 logger = logging.getLogger(__name__)
 
 CACHE_TTL_S = 900
+# Versão do formato gravado no cache; mudar o formato = mudar a versão (evita
+# servir entrada antiga incompatível).
+_CACHE_VERSAO = "v2"
 
 
 @dataclass
@@ -40,7 +43,7 @@ def _cache_key(req: BuscaRequest) -> str:
         f"{req.adultos}:{programas_str}:{int(req.enriquecer_cash)}"
     )
     digest = hashlib.sha256(payload.encode()).hexdigest()[:16]
-    return f"busca:{digest}"
+    return f"busca:{_CACHE_VERSAO}:{digest}"
 
 
 def _serialize(ofertas: list[Oferta]) -> list[dict]:
@@ -49,6 +52,21 @@ def _serialize(ofertas: list[Oferta]) -> list[dict]:
 
 def _deserialize(data: list[dict]) -> list[Oferta]:
     return [Oferta.model_validate(d) for d in data]
+
+
+def _ler_cache(cached: object) -> ResultadoBusca | None:
+    """Entrada de cache em formato inesperado ou corrompida conta como miss."""
+    if not isinstance(cached, dict) or not isinstance(cached.get("ofertas"), list):
+        return None
+    try:
+        return ResultadoBusca(
+            ofertas=_deserialize(cached["ofertas"]),
+            cache_hit=True,
+            fontes_consultadas=list(cached.get("fontes_consultadas") or []),
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[orquestrador] cache inválido, ignorando: %s", exc)
+        return None
 
 
 async def _buscar_em(adapter: BaseAdapter, req: BuscaRequest) -> list[Oferta] | Exception:
@@ -66,13 +84,16 @@ async def buscar_passagens(req: BuscaRequest, session: AsyncSession) -> Resultad
 
     cached = await cache_get(key)
     if cached is not None:
-        return ResultadoBusca(
-            ofertas=_deserialize(cached.get("ofertas", [])),
-            cache_hit=True,
-            fontes_consultadas=cached.get("fontes_consultadas", []),
-        )
+        resultado = _ler_cache(cached)
+        if resultado is not None:
+            return resultado
 
     adapters = fontes_ativas()
+    if not adapters:
+        # Sem fonte configurada não há busca; não cacheia para não esconder a
+        # correção de configuração por 15 minutos.
+        logger.error("[orquestrador] nenhuma fonte de disponibilidade configurada")
+        return ResultadoBusca(ofertas=[], fontes_consultadas=[], fontes_com_falha=[])
     logger.info("[orquestrador] busca %s->%s %s via %s", req.origem, req.destino, req.data_ida,
                 [a.nome for a in adapters])
 

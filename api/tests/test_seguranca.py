@@ -181,3 +181,22 @@ def test_cron_secret_errado_401(client, monkeypatch):
 def test_trips_valida_parametros(client, qs):
     tok = _token(USER_ID, app_metadata={"role": "cotador"})
     assert client.get(f"/api/trips?{qs}", headers={"Authorization": f"Bearer {tok}"}).status_code == 422
+
+
+def test_busca_sem_fonte_configurada_503(client, monkeypatch):
+    from app.api import busca as mod
+    from app.services.orquestrador import ResultadoBusca
+
+    async def _fake(req, session):
+        return ResultadoBusca(ofertas=[], fontes_consultadas=[])
+
+    monkeypatch.setattr(mod, "buscar_passagens", _fake)
+    r = client.post("/api/busca", json=_BUSCA, headers={"Authorization": f"Bearer {_token(ADMIN_ID)}"})
+    assert r.status_code == 503
+
+
+@pytest.mark.parametrize("origem", [123, None, ["GRU"]])
+def test_busca_iata_invalido_422(client, origem):
+    body = dict(_BUSCA, origem=origem)
+    r = client.post("/api/busca", json=body, headers={"Authorization": f"Bearer {_token(ADMIN_ID)}"})
+    assert r.status_code == 422

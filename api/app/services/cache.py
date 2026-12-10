@@ -48,14 +48,17 @@ async def cache_get(key: str) -> Optional[Any]:
         return None
 
 
-async def cache_set(key: str, value: Any, ttl: int = 900) -> None:
+async def cache_set(key: str, value: Any, ttl: int = 900) -> bool:
+    """True quando gravou; False sem Redis ou com erro (a busca segue sem cache)."""
     client = _get_client()
     if client is None:
-        return
+        return False
     try:
         await client.set(key, json.dumps(value), ex=ttl)
+        return True
     except Exception as exc:
         logger.warning("[cache] erro no set (%s): %s", key, exc)
+        return False
 
 
 async def cache_incr(key: str, ttl: int) -> Optional[int]:

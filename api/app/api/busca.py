@@ -3,7 +3,7 @@ from typing import Optional
 from uuid import UUID
 from contextlib import suppress
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import require_cotador
@@ -45,6 +45,11 @@ async def busca(
     user_id: UUID = Depends(require_cotador),
 ) -> BuscaResponse:
     resultado = await buscar_passagens(req, session)
+    if not resultado.cache_hit and not resultado.fontes_consultadas:
+        raise HTTPException(
+            status_code=503,
+            detail="Nenhuma fonte de disponibilidade configurada. Avise o administrador.",
+        )
 
     # Grava o log antes de responder: em serverless uma task solta pode nunca rodar.
     # Falha no log não derruba a busca.

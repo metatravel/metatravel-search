@@ -106,14 +106,16 @@ async def atualizar_cotacoes(
 
     for moeda in MOEDAS_PTAX:
         _, valor = await _fetch_ptax(moeda, hoje)
-        if valor is not None:
-            # Mesma chave que app.services.ptax lê (ptax:<moeda>:latest)
-            await cache_set(f"ptax:{moeda}:latest", str(valor), ttl=86400)
+        if valor is None:
+            detalhes.append({"ptax": moeda, "status": "falha_bcb"})
+            continue
+        # Mesma chave que app.services.ptax lê (ptax:<moeda>:latest)
+        gravou = await cache_set(f"ptax:{moeda}:latest", str(valor), ttl=86400)
+        if gravou:
             ptax_atualizadas += 1
             detalhes.append({"ptax": moeda, "valor_brl": float(valor), "status": "ok"})
-            print(f"[cron] PTAX {moeda}={valor}")
         else:
-            detalhes.append({"ptax": moeda, "status": "falha"})
+            detalhes.append({"ptax": moeda, "valor_brl": float(valor), "status": "falha_redis"})
 
     return {
         "atualizadas": atualizadas,

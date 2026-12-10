@@ -50,11 +50,12 @@ async def _fetch_awesome(moeda: str) -> Optional[Decimal]:
 async def _fetch_bcb(moeda: str) -> Optional[Decimal]:
     hoje = date.today().strftime("%m-%d-%Y")
     semana = (date.today() - timedelta(days=7)).strftime("%m-%d-%Y")
-    # O Olinda (OData) não aceita '+' como espaço no $orderby; montamos a URL à mão
-    # com %20. Sem $orderby, pegamos o último item (a API devolve em ordem cronológica).
+    # O Olinda (OData) não aceita '+' como espaço no $orderby (httpx codificaria
+    # assim via params=), por isso a URL é montada à mão com %20.
     url = (
         f"{_BCB_URL}?%40moeda=%27{moeda}%27&%40dataInicial=%27{semana}%27"
-        f"&%40dataFinalCotacao=%27{hoje}%27&%24format=json&%24select=cotacaoVenda"
+        f"&%40dataFinalCotacao=%27{hoje}%27&%24top=1&%24orderby=dataHoraCotacao%20desc"
+        f"&%24format=json&%24select=cotacaoVenda"
     )
     try:
         async with httpx.AsyncClient(timeout=8.0) as client:
@@ -62,7 +63,7 @@ async def _fetch_bcb(moeda: str) -> Optional[Decimal]:
             resp.raise_for_status()
             items = resp.json().get("value", [])
             if items:
-                v = Decimal(str(items[-1]["cotacaoVenda"]))
+                v = Decimal(str(items[0]["cotacaoVenda"]))
                 if v > 0:
                     return v
     except Exception as exc:

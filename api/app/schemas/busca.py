@@ -21,8 +21,10 @@ class BuscaRequest(BaseModel):
 
     @field_validator("origem", "destino", mode="before")
     @classmethod
-    def uppercase_iata(cls, v: str) -> str:
-        return v.upper()
+    def uppercase_iata(cls, v: object) -> str:
+        if not isinstance(v, str):
+            raise ValueError("código IATA deve ser texto de 3 letras")
+        return v.strip().upper()
 
     @field_validator("data_ida")
     @classmethod
