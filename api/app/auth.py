@@ -113,6 +113,35 @@ def is_admin_payload(payload: dict) -> bool:
     return isinstance(app_meta, dict) and app_meta.get("role") == "admin"
 
 
+def _roles_cotacao() -> set[str]:
+    return {x.strip().lower() for x in settings.roles_cotacao.split(",") if x.strip()}
+
+
+def pode_cotar(payload: dict) -> bool:
+    """
+    Usuário pode usar o buscador se app_metadata.role estiver em ROLES_COTACAO
+    ou se for admin. O projeto Supabase é compartilhado com o portal, então
+    estar logado não basta.
+    """
+    if is_admin_payload(payload):
+        return True
+    app_meta = payload.get("app_metadata") or {}
+    role = str(app_meta.get("role", "")).lower() if isinstance(app_meta, dict) else ""
+    return bool(role) and role in _roles_cotacao()
+
+
+async def require_cotador(
+    credentials: HTTPAuthorizationCredentials = Depends(_bearer),
+) -> UUID:
+    payload = _payload_from_credentials(credentials)
+    if not pode_cotar(payload):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Sua conta não tem permissão para cotar. Peça liberação ao administrador.",
+        )
+    return UUID(payload["sub"])
+
+
 async def require_admin(
     credentials: HTTPAuthorizationCredentials = Depends(_bearer),
 ) -> UUID:

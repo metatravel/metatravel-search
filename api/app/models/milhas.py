@@ -1,18 +1,22 @@
 """
-Models SQLAlchemy mapeando as tabelas reais do Supabase.
-Nomes de tabela e colunas conforme docs/schema-real.md.
+Models SQLAlchemy mapeando as tabelas do buscador no Supabase.
+
+As tabelas vivem no schema `metatravel` (projeto Supabase compartilhado com o
+portal). Nomes de tabela e colunas conforme docs/schema-real.md.
 """
 from datetime import datetime
 from decimal import Decimal
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import BigInteger, Boolean, Date, ForeignKey, Integer, Numeric, Text, func
+from sqlalchemy import BigInteger, Boolean, Date, ForeignKey, Integer, MetaData, Numeric, Text, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+SCHEMA = "metatravel"
 
 
 class Base(DeclarativeBase):
-    pass
+    metadata = MetaData(schema=SCHEMA)
 
 
 class ProgramaMilhas(Base):
@@ -34,7 +38,9 @@ class CotacaoMilheiro(Base):
     __tablename__ = "cotacoes_milheiro"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    programa_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("programas_milhas.id"))
+    programa_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey(f"{SCHEMA}.programas_milhas.id")
+    )
     valor_brl: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     vigente_desde: Mapped[datetime] = mapped_column(server_default=func.now())
     fonte: Mapped[str] = mapped_column(Text, server_default="'manual'")

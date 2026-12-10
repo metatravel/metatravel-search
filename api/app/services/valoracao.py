@@ -1,9 +1,8 @@
 """
 Valoração de ofertas: converte milhas → R$ usando cotação do milheiro e PTAX.
 
-A query de cotações busca TODOS os programas sem WHERE parametrizado,
-evitando DuplicatePreparedStatementError com pgbouncer em transaction mode.
-O resultado é armazenado em Redis (5min) e em memória como fallback.
+A query de cotações busca TODOS os programas de uma vez e o resultado fica
+em Redis (5 min) e em memória como fallback. Tabelas no schema `metatravel`.
 """
 import time
 from decimal import Decimal
@@ -11,6 +10,7 @@ from decimal import Decimal
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.milhas import SCHEMA
 from app.schemas.oferta import Oferta
 from app.services.cache import cache_get, cache_set
 from app.services.ptax import get_ptax_brl
@@ -26,7 +26,7 @@ _MEM_TTL = 300
 async def _cotacoes_vigentes(session: AsyncSession) -> dict[str, Decimal]:
     """
     Retorna {slug: cotacao_brl} para todos os programas com cotação.
-    Ordem: memória → Redis → DB (sem parâmetros para evitar prepared statements).
+    Ordem: memória → Redis → DB.
     """
     agora = time.monotonic()
 
@@ -42,13 +42,13 @@ async def _cotacoes_vigentes(session: AsyncSession) -> dict[str, Decimal]:
         _mem["ts"] = agora
         return dict(result)
 
-    # 3. DB — sem WHERE parametrizado → asyncpg usa simple query protocol
-    sql = text("""
+    # 3. DB
+    sql = text(f"""
         SELECT DISTINCT ON (p.slug)
                p.slug,
                c.valor_brl
-        FROM   programas_milhas p
-        JOIN   cotacoes_milheiro c ON c.programa_id = p.id
+        FROM   {SCHEMA}.programas_milhas p
+        JOIN   {SCHEMA}.cotacoes_milheiro c ON c.programa_id = p.id
         ORDER  BY p.slug, c.vigente_desde DESC
     """)
     try:

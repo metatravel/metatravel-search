@@ -2,6 +2,23 @@ import { supabase } from "@/integrations/supabase/client";
 
 const API_BASE = `${import.meta.env.VITE_API_URL || ""}/api`;
 
+/** Converte uma resposta de erro da API em mensagem legível (detail do FastAPI). */
+export async function lerErro(res: Response): Promise<string> {
+  const texto = await res.text().catch(() => "");
+  try {
+    const json = JSON.parse(texto);
+    const d = json?.detail;
+    if (typeof d === "string") return d;
+    if (Array.isArray(d)) return d.map((e: any) => e?.msg ?? JSON.stringify(e)).join("; ");
+  } catch {
+    /* não era JSON */
+  }
+  if (res.status === 401) return "Faça login para continuar.";
+  if (res.status === 403) return "Sua conta não tem permissão para esta ação.";
+  if (res.status === 429) return "Muitas buscas. Aguarde 1 minuto e tente novamente.";
+  return texto || `Erro ${res.status}`;
+}
+
 async function getAuthHeaders(): Promise<Record<string, string>> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
@@ -151,8 +168,37 @@ export async function fetchTrips(
   programa: string,
 ): Promise<Trip[]> {
   const params = new URLSearchParams({ origem, destino, data, cabine, programa });
-  const res = await fetch(`${API_BASE}/trips?${params}`);
-  if (!res.ok) return [];
+  const authHeaders = await getAuthHeaders();
+  const res = await fetch(`${API_BASE}/trips?${params}`, { headers: authHeaders });
+  if (!res.ok) throw new Error(await lerErro(res));
+  return res.json();
+}
+
+// ── Histórico ─────────────────────────────────────────────────────────────────
+
+export interface BuscaLogItem {
+  id: number;
+  origem: string;
+  destino: string;
+  data_ida: string;
+  data_volta: string | null;
+  cabine: string;
+  total_ofertas: number;
+  criado_em: string;
+}
+
+export interface BuscasResponse {
+  total: number;
+  pagina: number;
+  por_pagina: number;
+  items: BuscaLogItem[];
+}
+
+export async function minhasBuscas(pagina = 1, porPagina = 30): Promise<BuscasResponse> {
+  const authHeaders = await getAuthHeaders();
+  const params = new URLSearchParams({ pagina: String(pagina), por_pagina: String(porPagina) });
+  const res = await fetch(`${API_BASE}/buscas/minhas?${params}`, { headers: authHeaders });
+  if (!res.ok) throw new Error(await lerErro(res));
   return res.json();
 }
 
@@ -211,8 +257,7 @@ export async function buscarPassagens(body: BuscaRequest): Promise<BuscaResponse
     });
 
     if (!res.ok) {
-      const detail = await res.text().catch(() => "");
-      throw new Error(detail || `Erro ${res.status}`);
+      throw new Error(await lerErro(res));
     }
 
     return res.json();

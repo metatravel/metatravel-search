@@ -2,8 +2,11 @@
 Isolamento da fonte de dados: endpoints não conhecem fornecedor.
 """
 import sys
+import time
+import uuid
 from pathlib import Path
 
+import jwt
 import pytest
 from fastapi.testclient import TestClient
 
@@ -29,18 +32,32 @@ class _FonteFake(BaseAdapter):
                      milhas=1000, taxas_valor=1.0, taxas_moeda="USD", paradas=0)]
 
 
+SECRET = "segredo-de-teste-com-tamanho-suficiente-32b"
+
+
+def _cotador() -> dict:
+    token = jwt.encode(
+        {"sub": str(uuid.uuid4()), "aud": "authenticated", "role": "authenticated",
+         "app_metadata": {"role": "cotador"}, "exp": int(time.time()) + 600},
+        SECRET, algorithm="HS256",
+    )
+    return {"Authorization": f"Bearer {token}"}
+
+
 @pytest.fixture
 def fake(monkeypatch):
     monkeypatch.setitem(registry._DISPONIVEIS, "fake", _FonteFake)
     monkeypatch.setattr(registry, "_cache", {})
     monkeypatch.setattr(settings, "fontes_disponibilidade", "fake")
     monkeypatch.setattr(settings, "upstash_redis_rest_url", "")
+    monkeypatch.setattr(settings, "supabase_url", "")
+    monkeypatch.setattr(settings, "supabase_jwt_secret", SECRET)
     import index
     return TestClient(index.app)
 
 
 def test_trips_usa_fonte_configurada(fake):
-    r = fake.get("/api/trips?origem=gru&destino=mia&data=2027-01-01")
+    r = fake.get("/api/trips?origem=gru&destino=mia&data=2027-01-01", headers=_cotador())
     assert r.status_code == 200
     assert r.json()[0]["origem"] == "GRU"
 
@@ -48,7 +65,7 @@ def test_trips_usa_fonte_configurada(fake):
 @pytest.mark.parametrize("erro,status", [(FonteTimeout(), 504), (FonteErroHTTP(429), 429), (RuntimeError("x"), 502)])
 def test_trips_traduz_erros_da_fonte(fake, monkeypatch, erro, status):
     monkeypatch.setattr(_FonteFake, "erro", erro)
-    r = fake.get("/api/trips?origem=gru&destino=mia&data=2027-01-01")
+    r = fake.get("/api/trips?origem=gru&destino=mia&data=2027-01-01", headers=_cotador())
     assert r.status_code == status
     assert "x" != r.json()["detail"]
 

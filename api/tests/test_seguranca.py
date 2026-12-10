@@ -60,6 +60,50 @@ def client():
     index.app.dependency_overrides.clear()
 
 
+_BUSCA = {"origem": "GRU", "destino": "MIA", "data_ida": "2099-01-15", "cabine": "economica"}
+
+
+def test_busca_sem_token_401(client):
+    assert client.post("/api/busca", json=_BUSCA).status_code == 401
+
+
+def test_busca_logado_sem_papel_403(client):
+    r = client.post("/api/busca", json=_BUSCA, headers={"Authorization": f"Bearer {_token(USER_ID)}"})
+    assert r.status_code == 403
+
+
+def test_busca_user_metadata_nao_libera(client):
+    tok = _token(USER_ID, user_metadata={"role": "cotador"})
+    assert client.post("/api/busca", json=_BUSCA, headers={"Authorization": f"Bearer {tok}"}).status_code == 403
+
+
+def test_busca_com_papel_cotador_passa_pelo_auth(client, monkeypatch):
+    from app.api import busca as mod
+
+    async def _fake(req, session):
+        return [], True
+
+    monkeypatch.setattr(mod, "buscar_passagens", _fake)
+    tok = _token(USER_ID, app_metadata={"role": "cotador"})
+    r = client.post("/api/busca", json=_BUSCA, headers={"Authorization": f"Bearer {tok}"})
+    assert r.status_code == 200
+
+
+def test_busca_admin_tambem_cota(client, monkeypatch):
+    from app.api import busca as mod
+
+    async def _fake(req, session):
+        return [], True
+
+    monkeypatch.setattr(mod, "buscar_passagens", _fake)
+    r = client.post("/api/busca", json=_BUSCA, headers={"Authorization": f"Bearer {_token(ADMIN_ID)}"})
+    assert r.status_code == 200
+
+
+def test_trips_sem_token_401(client):
+    assert client.get("/api/trips?origem=GRU&destino=MIA&data=2099-01-15").status_code == 401
+
+
 @pytest.mark.parametrize("path", ["/api/admin/debug-duffel", "/api/admin/debug-enrichment", "/api/admin/debug-auth"])
 def test_endpoints_de_debug_removidos(client, path):
     r = client.get(path, headers={"Authorization": f"Bearer {_token(ADMIN_ID)}"})
@@ -133,4 +177,5 @@ def test_cron_secret_errado_401(client, monkeypatch):
     "origem=GRU&destino=MIA&data=2027-01-01&programa=../x",
 ])
 def test_trips_valida_parametros(client, qs):
-    assert client.get(f"/api/trips?{qs}").status_code == 422
+    tok = _token(USER_ID, app_metadata={"role": "cotador"})
+    assert client.get(f"/api/trips?{qs}", headers={"Authorization": f"Bearer {tok}"}).status_code == 422
