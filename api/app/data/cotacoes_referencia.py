@@ -27,5 +27,6 @@ COTACOES_REFERENCIA: dict[str, Decimal] = {
     "tap": Decimal("40.00"),
     "turkish": Decimal("45.00"),
     "united": Decimal("48.00"),
+    "delta": Decimal("45.00"),
     "virgin_atlantic": Decimal("48.00"),
 }

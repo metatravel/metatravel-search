@@ -72,6 +72,10 @@ export interface BuscaResponse {
   cabine: string;
   total: number;
   cache_hit: boolean;
+  /** Fontes de disponibilidade consultadas nesta busca. */
+  fontes_consultadas: string[];
+  /** Fontes que não responderam: o resultado pode estar incompleto. */
+  fontes_com_falha: string[];
   ofertas: Oferta[];
 }
 

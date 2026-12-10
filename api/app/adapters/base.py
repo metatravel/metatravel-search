@@ -27,6 +27,8 @@ class FonteErroHTTP(Exception):
 
 class BaseAdapter(ABC):
     nome: str
+    # Tempo máximo que o orquestrador espera por buscar(); cada fonte tem o seu.
+    timeout_s: float = 8.0
 
     def configurado(self) -> bool:
         """False quando faltam credenciais; o adapter é ignorado sem erro."""
@@ -34,7 +36,11 @@ class BaseAdapter(ABC):
 
     @abstractmethod
     async def buscar(self, req: BuscaRequest) -> list[Oferta]:
-        """Busca disponibilidade e retorna lista de Oferta normalizadas."""
+        """
+        Busca disponibilidade e retorna lista de Oferta normalizadas.
+        Pode levantar FonteTimeout ou FonteErroHTTP; o orquestrador registra a
+        falha e devolve o que as outras fontes trouxeram.
+        """
         ...
 
     async def detalhar_voos(

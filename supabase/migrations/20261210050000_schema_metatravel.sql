@@ -87,3 +87,10 @@ FROM (VALUES
   ('tap',40.00),('turkish',45.00),('united',48.00),('virgin_atlantic',48.00)
 ) AS v(slug, valor)
 JOIN metatravel.programas_milhas p ON p.slug = v.slug;
+
+-- 10/12/2026: programa delta (aparece no seats.aero e não estava no seed)
+INSERT INTO metatravel.programas_milhas (slug, nome, moeda_taxas_default)
+VALUES ('delta', 'Delta SkyMiles', 'USD') ON CONFLICT (slug) DO NOTHING;
+INSERT INTO metatravel.cotacoes_milheiro (programa_id, valor_brl, fonte)
+SELECT id, 45.00, 'seed' FROM metatravel.programas_milhas p
+WHERE p.slug = 'delta' AND NOT EXISTS (SELECT 1 FROM metatravel.cotacoes_milheiro c WHERE c.programa_id = p.id);

@@ -14,12 +14,20 @@ class BuscaRequest(BaseModel):
     cabine: Cabine = Cabine.ECONOMICA
     adultos: int = Field(default=1, ge=1, le=9)
     programas: list[str] = Field(default_factory=list, description="Slugs dos programas; vazio = todos")
-    enriquecer_cash: bool = Field(default=True, description="Busca preço em dinheiro via Duffel para cálculo de CPM")
+    enriquecer_cash: bool = Field(
+        default=False,
+        description="Busca preço em dinheiro via Duffel para cálculo de CPM (custo por chamada; desligado por padrão)",
+    )
 
     @field_validator("origem", "destino", mode="before")
     @classmethod
-    def uppercase_iata(cls, v: str) -> str:
-        return v.upper()
+    def uppercase_iata(cls, v: object) -> str:
+        if not isinstance(v, str):
+            raise ValueError("código IATA deve ser texto de 3 letras")
+        v = v.strip().upper()
+        if len(v) != 3 or not v.isascii() or not v.isalpha():
+            raise ValueError("código IATA deve ter 3 letras de A a Z")
+        return v
 
     @field_validator("data_ida")
     @classmethod
@@ -43,4 +51,9 @@ class BuscaResponse(BaseModel):
     cabine: Cabine
     total: int
     cache_hit: bool = False
+    fontes_consultadas: list[str] = Field(default_factory=list)
+    fontes_com_falha: list[str] = Field(
+        default_factory=list,
+        description="Fontes que não responderam (timeout/erro); o resultado pode estar incompleto",
+    )
     ofertas: list[Oferta]

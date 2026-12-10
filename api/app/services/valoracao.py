@@ -89,10 +89,15 @@ async def valorar_ofertas(session: AsyncSession, ofertas: list[Oferta]) -> list[
             taxas_brl = oferta.taxas_valor
         else:
             taxa_cambio = ptax.get(oferta.taxas_moeda)
-            taxas_brl = (oferta.taxas_valor * taxa_cambio) if taxa_cambio else Decimal("0")
+            if taxa_cambio is None:
+                # Sem câmbio não há como somar a taxa: deixa o total vazio em vez
+                # de mostrar um preço menor do que o real.
+                oferta.cotacao_milheiro_brl = cotacao
+                continue
+            taxas_brl = oferta.taxas_valor * taxa_cambio
 
         oferta.cotacao_milheiro_brl = cotacao
-        oferta.taxas_brl = taxas_brl
+        oferta.taxas_brl = taxas_brl.quantize(Decimal("0.01"))
         oferta.custo_total_brl = (custo_milhas + taxas_brl).quantize(Decimal("0.01"))
 
     ofertas.sort(

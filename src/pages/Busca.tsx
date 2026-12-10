@@ -1011,6 +1011,7 @@ const Busca = () => {
         const firstErr = settled.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined;
         throw new Error(firstErr?.reason?.message || "Erro ao buscar passagens.");
       }
+      const fontesComFalha = Array.from(new Set(results.flatMap((r) => r.fontes_com_falha ?? [])));
       const combined: BuscaResponse = {
         origem: _origens.join(","),
         destino: _destinos.join(","),
@@ -1020,8 +1021,20 @@ const Busca = () => {
         total: results.reduce((s, r) => s + r.total, 0),
         ofertas: results.flatMap((r) => r.ofertas),
         cache_hit: results.every((r) => r.cache_hit),
+        fontes_consultadas: Array.from(new Set(results.flatMap((r) => r.fontes_consultadas ?? []))),
+        fontes_com_falha: fontesComFalha,
       };
       setResultado(combined);
+      // Resultado incompleto: consultas recusadas (ex.: limite por minuto) ou fonte fora do ar.
+      const recusadas = settled.length - results.length;
+      if (recusadas > 0) {
+        const motivo = (settled.find((r) => r.status === "rejected") as PromiseRejectedResult | undefined)
+          ?.reason?.message;
+        toast.warning(`${recusadas} de ${settled.length} consultas não foram atendidas${motivo ? `: ${motivo}` : "."}`);
+      }
+      if (fontesComFalha.length > 0) {
+        toast.warning(`Fonte sem resposta (${fontesComFalha.join(", ")}): o resultado pode estar incompleto.`);
+      }
       saveRecente({ origens: _origens, destinos: _destinos, dataIda: _dataIda, cabines: _cabines, range: _range });
       setRecentes(loadRecentes());
     } catch (err: any) {

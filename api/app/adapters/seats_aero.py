@@ -50,6 +50,7 @@ SOURCE_SLUG_MAP: dict[str, str] = {
     "tap":           "tap",
     "turkish":       "turkish",
     "united":        "united",
+    "delta":         "delta",
     "virginatlantic":"virgin_atlantic",
     # programas brasileiros (via Moblix futuramente)
     "smiles":        "smiles",
@@ -73,6 +74,7 @@ _BOOKING_LINKS: dict[str, str] = {
     "singapore":     "https://www.singaporeair.com/en_UK/us/plan-travel/book-a-flight/",
     "tap":           "https://www.flytap.com/en-pt/miles-points/use-miles",
     "turkish":       "https://www.turkishairlines.com/en-us/miles-and-smiles/use-miles/",
+    "delta":         "https://www.delta.com/flight-search/book-a-flight",
     "united":        "https://www.united.com/ual/en/us/flight-search/book-a-flight/results/rev?f={o}&t={d}&d={dt}&tt=1&sc=7&px=1&taxer=1",
     "virgin_atlantic":"https://www.virginatlantic.com/flights/search",
     "smiles":        "https://www.smiles.com.br/compra/passagem/resultado?originAirportCode={o}&destinationAirportCode={d}&departureDate={dt}&adults=1&tripType=2",
@@ -117,15 +119,11 @@ class SeatsAeroAdapter(BaseAdapter):
                 )
                 resp.raise_for_status()
                 data = resp.json()
-        except httpx.TimeoutException:
-            print("[seats_aero] timeout na chamada à API")
-            return []
+        except httpx.TimeoutException as exc:
+            raise FonteTimeout() from exc
         except httpx.HTTPStatusError as exc:
             print(f"[seats_aero] HTTP {exc.response.status_code}: {exc.response.text[:200]}")
-            return []
-        except Exception as exc:
-            print(f"[seats_aero] erro inesperado: {exc}")
-            return []
+            raise FonteErroHTTP(exc.response.status_code) from exc
 
         ofertas = self._parse(data, req)
         print(f"[seats_aero] ok, total={len(ofertas)}")
@@ -154,8 +152,10 @@ class SeatsAeroAdapter(BaseAdapter):
                 # seats.aero devolve taxas em centavos
                 taxas_valor = Decimal(str(taxas_raw)) / 100
 
-                # Número de paradas: seats.aero não expõe diretamente; usa 0 como default
-                paradas = int(item.get("Stops") or 0)
+                # seats.aero só informa se há voo direto na cabine; com conexão, 1 é o
+                # mínimo e o detalhe real vem de /api/trips.
+                direto = bool(item.get(f"{prefix}Direct") or item.get(f"{prefix}DirectRaw"))
+                paradas = 0 if direto else 1
 
                 ofertas.append(
                     Oferta(

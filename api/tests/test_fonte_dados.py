@@ -93,7 +93,7 @@ def test_nenhum_endpoint_chama_fornecedor_direto():
 
 def test_referencia_de_cotacoes_fora_do_cron():
     from app.data.cotacoes_referencia import COTACOES_REFERENCIA
-    assert len(COTACOES_REFERENCIA) == 20
+    assert len(COTACOES_REFERENCIA) == 21  # 20 do seed + delta
     cron = (Path(__file__).resolve().parents[1] / "app" / "api" / "cron.py").read_text(encoding="utf-8")
     assert "16.00" not in cron and "48.00" not in cron
 
