@@ -15,6 +15,18 @@ const Login = () => {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
 
+  const recuperarSenha = async () => {
+    if (!email) {
+      toast.error("Informe o e-mail para recuperar a senha.");
+      return;
+    }
+    const { error } = await supabase.auth.resetPasswordForEmail(email, {
+      redirectTo: `${window.location.origin}/definir-senha`,
+    });
+    if (error) toast.error(error.message);
+    else toast.success("Se o e-mail estiver cadastrado, você receberá o link para definir a senha.");
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
@@ -49,6 +61,11 @@ const Login = () => {
             <Button type="submit" variant="gold" className="w-full" disabled={loading}>
               {loading ? "Entrando..." : "Entrar"}
             </Button>
+            <p className="text-sm text-center text-muted-foreground">
+              <button type="button" onClick={recuperarSenha} className="text-gold font-medium hover:underline">
+                Esqueci minha senha
+              </button>
+            </p>
             <p className="text-sm text-center text-muted-foreground">
               Não tem conta?{" "}
               <Link to="/cadastro" className="text-gold font-medium hover:underline">Cadastre-se</Link>

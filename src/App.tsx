@@ -1,6 +1,7 @@
 import { Component, ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { BrowserRouter, Route, Routes } from "react-router-dom";
+import { useEffect } from "react";
+import { BrowserRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -10,6 +11,7 @@ import Login from "./pages/Login";
 import Cadastro from "./pages/Cadastro";
 import Historico from "./pages/Historico";
 import Admin from "./pages/Admin";
+import DefinirSenha from "./pages/DefinirSenha";
 import NotFound from "./pages/NotFound";
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -31,6 +33,22 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
 
 const queryClient = new QueryClient();
 
+/**
+ * Links de convite e de recuperação do Supabase chegam na raiz com
+ * #access_token=...&type=invite|recovery. Levamos o usuário para a tela
+ * de definir senha antes que o hash seja consumido.
+ */
+const RedirecionaLinksDeAuth = () => {
+  const navigate = useNavigate();
+  useEffect(() => {
+    const hash = window.location.hash;
+    if (/type=(invite|recovery)/.test(hash) && window.location.pathname !== "/definir-senha") {
+      navigate(`/definir-senha${hash}`, { replace: true });
+    }
+  }, [navigate]);
+  return null;
+};
+
 const App = () => (
   <ErrorBoundary>
   <QueryClientProvider client={queryClient}>
@@ -38,11 +56,13 @@ const App = () => (
       <Toaster />
       <Sonner />
       <BrowserRouter>
+        <RedirecionaLinksDeAuth />
         <Routes>
           <Route path="/" element={<Index />} />
           <Route path="/busca" element={<Busca />} />
-<Route path="/login" element={<Login />} />
+          <Route path="/login" element={<Login />} />
           <Route path="/cadastro" element={<Cadastro />} />
+          <Route path="/definir-senha" element={<DefinirSenha />} />
           <Route path="/historico" element={<Historico />} />
           <Route path="/admin" element={<Admin />} />
           <Route path="*" element={<NotFound />} />
