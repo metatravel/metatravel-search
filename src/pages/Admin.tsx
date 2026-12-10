@@ -6,7 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Pencil, Trash2, Plus, Check, X, History, ToggleLeft, ToggleRight } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-import { supabase } from "@/integrations/supabase/client";
+import Modal from "@/components/Modal";
 import {
   adminListarProgramas,
   adminCriarPrograma,
@@ -14,6 +14,7 @@ import {
   adminDeletarPrograma,
   adminRegistrarCotacao,
   adminHistoricoCotacoes,
+  mensagemErro,
   type ProgramaAdmin,
   type CotacaoHistorico,
 } from "@/lib/api";
@@ -108,14 +109,13 @@ function ModalCotacao({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
-      <div className="bg-card border border-border rounded-xl p-6 w-full max-w-sm shadow-2xl" onClick={(e) => e.stopPropagation()}>
+    <Modal onClose={onClose} labelledBy="cotacao-titulo" className="p-6 max-w-sm">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
             <AirlineLogo slug={programa.slug} />
-            <h2 className="font-bold text-foreground">{programa.nome}</h2>
+            <h2 id="cotacao-titulo" className="font-bold text-foreground">{programa.nome}</h2>
           </div>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
+          <button type="button" onClick={onClose} aria-label="Fechar" className="text-muted-foreground hover:text-foreground">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -153,8 +153,7 @@ function ModalCotacao({
             </div>
           )}
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -196,11 +195,10 @@ function ModalNovoPrograma({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50" onClick={onClose}>
-      <div className="bg-card border border-border rounded-xl p-6 w-full max-w-lg shadow-2xl" onClick={(e) => e.stopPropagation()}>
+    <Modal onClose={onClose} labelledBy="novo-programa-titulo" className="p-6 max-w-lg">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="font-bold text-foreground">Adicionar Programa</h2>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground">
+          <h2 id="novo-programa-titulo" className="font-bold text-foreground">Adicionar Programa</h2>
+          <button type="button" onClick={onClose} aria-label="Fechar" className="text-muted-foreground hover:text-foreground">
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -258,8 +256,7 @@ function ModalNovoPrograma({
             {selecionado ? `Adicionar ${selecionado.nome}` : "Selecione um programa"}
           </Button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -277,8 +274,8 @@ const Admin = () => {
     setLoading(true);
     try {
       setProgramas(await adminListarProgramas());
-    } catch (err: any) {
-      const msg = String(err?.message || err);
+    } catch (err: unknown) {
+      const msg = mensagemErro(err, "erro desconhecido");
       if (msg.startsWith("HTTP 403")) {
         toast.error("Acesso restrito a administradores");
         navigate("/");
@@ -290,15 +287,8 @@ const Admin = () => {
     }
   };
 
-  useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      if (!data.session) {
-        navigate("/login");
-      } else {
-        carregar();
-      }
-    });
-  }, [navigate]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- carrega uma vez ao montar
+  useEffect(() => { carregar(); }, []);
 
   const toggleAtivo = async (p: ProgramaAdmin) => {
     try {

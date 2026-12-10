@@ -43,7 +43,7 @@ const Navbar = () => {
             Turismo
           </span>
           {CURRENCIES.map(({ code, symbol }) => {
-            const val = cotacoes ? (cotacoes as Record<string, number>)[code] : null;
+            const val = cotacoes ? cotacoes[code] : null;
             return (
               <span key={code} className="flex items-center gap-1 text-xs mr-3">
                 <span className="font-semibold text-primary-foreground/80">{symbol}</span>

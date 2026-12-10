@@ -1,4 +1,10 @@
 import { supabase } from "@/integrations/supabase/client";
+/** Mensagem legível de qualquer erro capturado (Error, string ou objeto desconhecido). */
+export function mensagemErro(err: unknown, padrao: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (typeof err === "string" && err) return err;
+  return padrao;
+}
 
 const API_BASE = `${import.meta.env.VITE_API_URL || ""}/api`;
 
@@ -9,7 +15,7 @@ export async function lerErro(res: Response): Promise<string> {
     const json = JSON.parse(texto);
     const d = json?.detail;
     if (typeof d === "string") return d;
-    if (Array.isArray(d)) return d.map((e: any) => e?.msg ?? JSON.stringify(e)).join("; ");
+    if (Array.isArray(d)) return d.map((e: unknown) => (e && typeof e === "object" && "msg" in e ? String((e as { msg: unknown }).msg) : JSON.stringify(e))).join("; ");
   } catch {
     /* não era JSON */
   }
@@ -278,8 +284,8 @@ export async function buscarPassagens(body: BuscaRequest): Promise<BuscaResponse
     }
 
     return res.json();
-  } catch (err: any) {
-    if (err.name === "AbortError") {
+  } catch (err: unknown) {
+    if (err instanceof Error && err.name === "AbortError") {
       throw new Error("A busca demorou demais. Tente novamente.");
     }
     throw err;

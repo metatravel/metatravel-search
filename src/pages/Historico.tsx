@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
-import { supabase } from "@/integrations/supabase/client";
-import { minhasBuscas, type BuscaLogItem as BuscaLog } from "@/lib/api";
+import { mensagemErro, minhasBuscas, type BuscaLogItem as BuscaLog } from "@/lib/api";
 import { toast } from "sonner";
 import { RefreshCw, History } from "lucide-react";
 import Navbar from "@/components/Navbar";
@@ -22,22 +21,16 @@ const Historico = () => {
 
   useEffect(() => {
     const check = async () => {
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session) {
-        toast.error("Faça login para ver seu histórico.");
-        navigate("/login");
-        return;
-      }
       try {
         const resp = await minhasBuscas(1, 30);
         setBuscas(resp.items);
-      } catch (err: any) {
-        toast.error(err?.message ?? "Erro ao carregar histórico.");
+      } catch (err: unknown) {
+        toast.error(mensagemErro(err, "Erro ao carregar histórico."));
       }
       setLoading(false);
     };
     check();
-  }, [navigate]);
+  }, []);
 
   const refazer = (b: BuscaLog) => {
     const params = new URLSearchParams({

@@ -4,9 +4,11 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
+import Modal from "@/components/Modal";
 import type { BuscaResponse, Oferta, Trip } from "@/lib/api";
-import { buscarPassagens, emFila, fetchTrips } from "@/lib/api";
+import { buscarPassagens, emFila, fetchTrips, mensagemErro } from "@/lib/api";
 import { toast } from "sonner";
+import { useSearchParams } from "react-router-dom";
 import { converterParaBRL, useCotacoes } from "@/lib/cotacoes";
 import type { Cotacoes } from "@/lib/cotacoes";
 
@@ -668,7 +670,7 @@ function DetailModal({
     setTrips([]);
     fetchTrips(row.origem, row.destino, row.data_ida, activeCabine, row.programa)
       .then(setTrips)
-      .catch((err: any) => toast.error(err?.message ?? "Erro ao carregar voos."))
+      .catch((err: unknown) => toast.error(mensagemErro(err, "Erro ao carregar voos.")))
       .finally(() => setLoadingTrips(false));
   }, [row.origem, row.destino, row.data_ida, activeCabine, row.programa]);
 
@@ -676,19 +678,17 @@ function DetailModal({
   const bookingLink = trips.find((t) => t.link_reserva)?.link_reserva || info?.link_reserva || null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
-      <div className="relative bg-card border border-border shadow-2xl rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col"
-        onClick={(e) => e.stopPropagation()}>
+    <Modal onClose={onClose} labelledBy="detalhe-titulo" className="max-w-2xl max-h-[90vh] flex flex-col">
         <div className="flex items-center justify-between px-5 py-2.5 border-b border-border flex-shrink-0">
           <span className="text-xs text-muted-foreground capitalize">
             {dataFmtShort} · Visto {formatRelativeTime(row.atualizado_em)}
           </span>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground transition-colors">
+          <button type="button" onClick={onClose} aria-label="Fechar detalhes" className="text-muted-foreground hover:text-foreground transition-colors">
             <X className="h-5 w-5" />
           </button>
         </div>
         <div className="px-5 pt-3 pb-4 border-b border-border flex-shrink-0">
-          <h2 className="text-2xl font-bold text-foreground">{row.origem} → {row.destino}</h2>
+          <h2 id="detalhe-titulo" className="text-2xl font-bold text-foreground">{row.origem} → {row.destino}</h2>
           {bookingLink ? (
             <a href={bookingLink} target="_blank" rel="noopener noreferrer"
               className="inline-flex items-center gap-1 text-sm text-blue-500 font-medium hover:underline mt-1.5">
@@ -761,8 +761,7 @@ function DetailModal({
             <p className="text-center text-muted-foreground text-sm py-8">Nenhum voo encontrado para esta cabine.</p>
           )}
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -816,6 +815,14 @@ function dataLocalISO(d: Date): string {
  * Datas anteriores a hoje são cortadas; se o intervalo inteiro já passou,
  * devolve null para a tela avisar em vez de buscar outra coisa em silêncio.
  */
+/** "AAAA-MM-DD" que existe de fato no calendário (rejeita 2027-02-31, que Date normalizaria para março). */
+function dataISOValida(v: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const [a, m, d] = v.split("-").map(Number);
+  const dt = new Date(a, m - 1, d);
+  return dt.getFullYear() === a && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+
 function intervaloDatas(dataBase: string, range: number): { inicio: string; fim: string } | null {
   const [a, m, d] = dataBase.split("-").map(Number);
   const somar = (dias: number) => dataLocalISO(new Date(a, m - 1, d + dias));
@@ -1094,8 +1101,8 @@ const Busca = () => {
       }
       saveRecente({ origens: _origens, destinos: _destinos, dataIda: _dataIda, dataVolta: _dataVolta || undefined, cabines: _cabines, range: _range });
       setRecentes(loadRecentes());
-    } catch (err: any) {
-      setError(err.message || "Erro ao buscar passagens. Tente novamente.");
+    } catch (err: unknown) {
+      setError(mensagemErro(err, "Erro ao buscar passagens. Tente novamente."));
     } finally {
       buscandoRef.current = false;
       setLoading(false);
@@ -1117,6 +1124,41 @@ const Busca = () => {
     setShowRecentes(false);
     handleBuscar(s);
   };
+
+  // "Refazer busca" do histórico chega por query string (?origem=GRU&destino=LIS&dataIda=...&cabine=...).
+  // Lemos uma vez, validamos, preenchemos o formulário, disparamos a busca e limpamos a URL
+  // para que um refresh não repita a consulta (cada busca custa chamadas à fonte).
+  const [searchParams, setSearchParams] = useSearchParams();
+  const paramsAplicadosRef = useRef(false);
+  useEffect(() => {
+    if (paramsAplicadosRef.current) return;
+    const origem = (searchParams.get("origem") || "").toUpperCase();
+    const destino = (searchParams.get("destino") || "").toUpperCase();
+    const dataIdaParam = searchParams.get("dataIda") || "";
+    const dataVoltaParam = searchParams.get("dataVolta") || "";
+    const cabineParam = searchParams.get("cabine") || "";
+    if (!origem && !destino && !dataIdaParam) return;
+    paramsAplicadosRef.current = true;
+    const iata = /^[A-Z]{3}$/;
+    const cabineOk = (CABINES_ORDER as readonly string[]).includes(cabineParam) ? cabineParam : "economica";
+    // dataVolta vazia é válida (só ida); presente mas inválida é erro, não descarte silencioso.
+    const voltaValida = !dataVoltaParam || dataISOValida(dataVoltaParam);
+    if (!iata.test(origem) || !iata.test(destino) || !dataISOValida(dataIdaParam) || !voltaValida) {
+      toast.error("Não foi possível refazer a busca: parâmetros inválidos.");
+      setSearchParams({}, { replace: true });
+      return;
+    }
+    setSearchParams({}, { replace: true });
+    applyRecente({
+      origens: [origem],
+      destinos: [destino],
+      dataIda: dataIdaParam,
+      dataVolta: dataVoltaParam || undefined,
+      cabines: [cabineOk],
+      range: 0,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Unique programs in results for filter
   const programasNoResult = useMemo(() => [...new Set(rows.map((r) => r.programa))], [rows]);
@@ -1576,7 +1618,8 @@ const Busca = () => {
                                 );
                               })}
                               <td className="px-3 py-3 text-center">
-                                <button onClick={() => setSelectedRow(row)}
+                                <button type="button" onClick={() => setSelectedRow(row)}
+                                  aria-label={`Detalhes ${row.origem} ${row.destino} ${row.data_ida}`}
                                   className="text-muted-foreground hover:text-foreground transition-colors">
                                   <Info className="h-4 w-4" />
                                 </button>
