@@ -14,7 +14,10 @@ class BuscaRequest(BaseModel):
     cabine: Cabine = Cabine.ECONOMICA
     adultos: int = Field(default=1, ge=1, le=9)
     programas: list[str] = Field(default_factory=list, description="Slugs dos programas; vazio = todos")
-    enriquecer_cash: bool = Field(default=True, description="Busca preço em dinheiro via Duffel para cálculo de CPM")
+    enriquecer_cash: bool = Field(
+        default=False,
+        description="Busca preço em dinheiro via Duffel para cálculo de CPM (custo por chamada; desligado por padrão)",
+    )
 
     @field_validator("origem", "destino", mode="before")
     @classmethod
@@ -43,4 +46,9 @@ class BuscaResponse(BaseModel):
     cabine: Cabine
     total: int
     cache_hit: bool = False
+    fontes_consultadas: list[str] = Field(default_factory=list)
+    fontes_com_falha: list[str] = Field(
+        default_factory=list,
+        description="Fontes que não responderam (timeout/erro); o resultado pode estar incompleto",
+    )
     ofertas: list[Oferta]

@@ -3,16 +3,18 @@ Rate limit por IP via Upstash Redis.
 - POST /api/busca: anônimo 10 req/min, autenticado 30 req/min
 - GET  /api/trips: anônimo 10 req/min, autenticado 30 req/min
   (cada chamada a /api/trips gera até 9 requisições ao seats.aero)
+
+Sem Redis configurado ou com Redis fora do ar, o limite é ignorado:
+indisponibilidade do cache nunca derruba a busca.
 """
 import time
-from typing import Optional
 
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from app.auth import _decode
-from app.services.cache import _get_client
+from app.services.cache import cache_incr
 
 _LIMIT_ANONIMO = 10
 _LIMIT_AUTENTICADO = 30
@@ -53,23 +55,15 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if balde is None:
             return await call_next(request)
 
-        client = _get_client()
-        if client is None:
-            # Redis indisponível — deixa passar (não bloqueia o serviço)
-            return await call_next(request)
-
         ip = _get_ip(request)
         autenticado = _is_authenticated(request)
         limite = _LIMIT_AUTENTICADO if autenticado else _LIMIT_ANONIMO
         minuto = int(time.time() // 60)
         key = f"ratelimit:{balde}:{ip}:{minuto}"
 
-        try:
-            contagem = client.incr(key)
-            if contagem == 1:
-                client.expire(key, 60)
-        except Exception as exc:
-            print(f"[rate_limit] erro Redis: {exc}")
+        contagem = await cache_incr(key, ttl=60)
+        if contagem is None:
+            # Redis indisponível — deixa passar (não bloqueia o serviço)
             return await call_next(request)
 
         if contagem > limite:

@@ -44,13 +44,13 @@ async def busca(
     session: AsyncSession = Depends(get_session),
     user_id: UUID = Depends(require_cotador),
 ) -> BuscaResponse:
-    ofertas, cache_hit = await buscar_passagens(req, session)
+    resultado = await buscar_passagens(req, session)
 
     # Grava o log antes de responder: em serverless uma task solta pode nunca rodar.
     # Falha no log não derruba a busca.
-    if not cache_hit:
+    if not resultado.cache_hit:
         with suppress(Exception):
-            await asyncio.wait_for(_gravar_log(req, user_id, len(ofertas)), timeout=5)
+            await asyncio.wait_for(_gravar_log(req, user_id, len(resultado.ofertas)), timeout=5)
 
     return BuscaResponse(
         origem=req.origem,
@@ -58,7 +58,9 @@ async def busca(
         data_ida=req.data_ida,
         data_volta=req.data_volta,
         cabine=req.cabine,
-        total=len(ofertas),
-        cache_hit=cache_hit,
-        ofertas=ofertas,
+        total=len(resultado.ofertas),
+        cache_hit=resultado.cache_hit,
+        fontes_consultadas=resultado.fontes_consultadas,
+        fontes_com_falha=resultado.fontes_com_falha,
+        ofertas=resultado.ofertas,
     )

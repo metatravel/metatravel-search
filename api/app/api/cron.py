@@ -79,7 +79,6 @@ async def atualizar_cotacoes(
     sem_cotacao = (await session.execute(stmt)).scalars().all()
 
     atualizadas = 0
-    falhas = 0
     detalhes: list[dict] = []
 
     for programa in sem_cotacao:
@@ -108,8 +107,8 @@ async def atualizar_cotacoes(
     for moeda in MOEDAS_PTAX:
         _, valor = await _fetch_ptax(moeda, hoje)
         if valor is not None:
-            key = f"ptax:{moeda}:{hoje.isoformat()}"
-            await cache_set(key, str(valor), ttl=86400)
+            # Mesma chave que app.services.ptax lê (ptax:<moeda>:latest)
+            await cache_set(f"ptax:{moeda}:latest", str(valor), ttl=86400)
             ptax_atualizadas += 1
             detalhes.append({"ptax": moeda, "valor_brl": float(valor), "status": "ok"})
             print(f"[cron] PTAX {moeda}={valor}")
@@ -119,6 +118,6 @@ async def atualizar_cotacoes(
     return {
         "atualizadas": atualizadas,
         "ptax_atualizadas": ptax_atualizadas,
-        "falhas": falhas,
+        "falhas": len(MOEDAS_PTAX) - ptax_atualizadas,
         "detalhes": detalhes,
     }

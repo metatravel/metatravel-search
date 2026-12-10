@@ -81,7 +81,8 @@ def test_busca_com_papel_cotador_passa_pelo_auth(client, monkeypatch):
     from app.api import busca as mod
 
     async def _fake(req, session):
-        return [], True
+        from app.services.orquestrador import ResultadoBusca
+        return ResultadoBusca(ofertas=[], cache_hit=True)
 
     monkeypatch.setattr(mod, "buscar_passagens", _fake)
     tok = _token(USER_ID, app_metadata={"role": "cotador"})
@@ -93,7 +94,8 @@ def test_busca_admin_tambem_cota(client, monkeypatch):
     from app.api import busca as mod
 
     async def _fake(req, session):
-        return [], True
+        from app.services.orquestrador import ResultadoBusca
+        return ResultadoBusca(ofertas=[], cache_hit=True)
 
     monkeypatch.setattr(mod, "buscar_passagens", _fake)
     r = client.post("/api/busca", json=_BUSCA, headers={"Authorization": f"Bearer {_token(ADMIN_ID)}"})
