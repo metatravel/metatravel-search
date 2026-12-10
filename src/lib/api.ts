@@ -68,6 +68,7 @@ export interface BuscaResponse {
   origem: string;
   destino: string;
   data_ida: string;
+  data_fim?: string | null;
   data_volta: string | null;
   cabine: string;
   total: number;
@@ -76,6 +77,8 @@ export interface BuscaResponse {
   fontes_consultadas: string[];
   /** Fontes que não responderam: o resultado pode estar incompleto. */
   fontes_com_falha: string[];
+  /** Fontes com mais resultados do que o limite buscado: reduza o intervalo. */
+  fontes_truncadas?: string[];
   ofertas: Oferta[];
 }
 
@@ -83,6 +86,8 @@ export interface BuscaRequest {
   origem: string;
   destino: string;
   data_ida: string;
+  /** Fim do intervalo de datas de ida (inclusive). Vazio = só data_ida. Máximo 60 dias. */
+  data_fim?: string;
   data_volta?: string;
   cabine: string;
   adultos?: number;
@@ -273,4 +278,47 @@ export async function buscarPassagens(body: BuscaRequest): Promise<BuscaResponse
   } finally {
     clearTimeout(timeout);
   }
+}
+
+/**
+ * Executa tarefas assíncronas com no máximo `limite` em paralelo e, se
+ * `espacamentoMs` for dado, nunca inicia duas tarefas com menos de esse
+ * intervalo entre si. Com 2.000 ms ficam no máximo 30 inícios por minuto,
+ * que é o limite da API por usuário logado.
+ */
+// Último início agendado, compartilhado entre chamadas de emFila nesta aba:
+// duas buscas seguidas continuam respeitando o espaçamento.
+let _ultimoInicioAgendado = 0;
+
+export async function emFila<T>(
+  tarefas: (() => Promise<T>)[],
+  limite: number,
+  aoConcluir?: (feitas: number, total: number) => void,
+  espacamentoMs = 0,
+): Promise<PromiseSettledResult<T>[]> {
+  const resultados: PromiseSettledResult<T>[] = new Array(tarefas.length);
+  let proxima = 0;
+  let feitas = 0;
+  const esperarVez = async () => {
+    if (!espacamentoMs) return;
+    const agora = Date.now();
+    const proximoInicio = Math.max(agora, _ultimoInicioAgendado + espacamentoMs);
+    _ultimoInicioAgendado = proximoInicio;
+    if (proximoInicio > agora) await new Promise((r) => setTimeout(r, proximoInicio - agora));
+  };
+  const executor = async () => {
+    while (proxima < tarefas.length) {
+      const i = proxima++;
+      await esperarVez();
+      try {
+        resultados[i] = { status: "fulfilled", value: await tarefas[i]() };
+      } catch (reason) {
+        resultados[i] = { status: "rejected", reason };
+      }
+      feitas++;
+      aoConcluir?.(feitas, tarefas.length);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limite, tarefas.length) }, executor));
+  return resultados;
 }

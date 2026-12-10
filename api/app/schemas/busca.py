@@ -5,12 +5,18 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.oferta import Cabine, Oferta
 
+INTERVALO_MAX_DIAS = 121  # ±60 dias em torno da data escolhida
+
 
 class BuscaRequest(BaseModel):
     origem: str = Field(..., min_length=3, max_length=3, description="IATA origem")
     destino: str = Field(..., min_length=3, max_length=3, description="IATA destino")
     data_ida: date
-    data_volta: Optional[date] = None
+    data_fim: Optional[date] = Field(
+        default=None,
+        description="Fim do intervalo de datas de ida (inclusive). Vazio = só data_ida. Máximo 121 dias.",
+    )
+    data_volta: Optional[date] = Field(default=None, description="Reservado: ida e volta ainda não é pesquisada")
     cabine: Cabine = Cabine.ECONOMICA
     adultos: int = Field(default=1, ge=1, le=9)
     programas: list[str] = Field(default_factory=list, description="Slugs dos programas; vazio = todos")
@@ -37,16 +43,26 @@ class BuscaRequest(BaseModel):
         return v
 
     @model_validator(mode="after")
-    def data_volta_valida(self) -> "BuscaRequest":
+    def datas_validas(self) -> "BuscaRequest":
         if self.data_volta is not None and self.data_volta < self.data_ida:
             raise ValueError("data_volta deve ser maior ou igual a data_ida")
+        if self.data_fim is not None:
+            if self.data_fim < self.data_ida:
+                raise ValueError("data_fim deve ser maior ou igual a data_ida")
+            if (self.data_fim - self.data_ida).days > INTERVALO_MAX_DIAS:
+                raise ValueError(f"intervalo máximo de {INTERVALO_MAX_DIAS} dias")
         return self
+
+    @property
+    def data_fim_efetiva(self) -> date:
+        return self.data_fim or self.data_ida
 
 
 class BuscaResponse(BaseModel):
     origem: str
     destino: str
     data_ida: date
+    data_fim: Optional[date] = None
     data_volta: Optional[date] = None
     cabine: Cabine
     total: int
@@ -55,5 +71,9 @@ class BuscaResponse(BaseModel):
     fontes_com_falha: list[str] = Field(
         default_factory=list,
         description="Fontes que não responderam (timeout/erro); o resultado pode estar incompleto",
+    )
+    fontes_truncadas: list[str] = Field(
+        default_factory=list,
+        description="Fontes que tinham mais resultados do que o limite buscado; reduza o intervalo",
     )
     ofertas: list[Oferta]

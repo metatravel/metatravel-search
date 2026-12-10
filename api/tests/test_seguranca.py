@@ -200,3 +200,27 @@ def test_busca_iata_invalido_422(client, origem):
     body = dict(_BUSCA, origem=origem)
     r = client.post("/api/busca", json=body, headers={"Authorization": f"Bearer {_token(ADMIN_ID)}"})
     assert r.status_code == 422
+
+
+def _com_papel():
+    return {"Authorization": f"Bearer {_token(USER_ID, app_metadata={'role': 'cotador'})}"}
+
+
+@pytest.mark.parametrize("data_fim,status", [
+    ("2099-01-15", 200), ("2099-05-16", 200), ("2099-01-14", 422), ("2099-05-17", 422),
+])
+def test_busca_intervalo_de_datas(client, monkeypatch, data_fim, status):
+    from app.api import busca as mod
+    from app.services.orquestrador import ResultadoBusca
+    visto = {}
+
+    async def _fake(req, session):
+        visto["fim"] = req.data_fim_efetiva.isoformat()
+        return ResultadoBusca(ofertas=[], cache_hit=True)
+
+    monkeypatch.setattr(mod, "buscar_passagens", _fake)
+    r = client.post("/api/busca", json=dict(_BUSCA, data_fim=data_fim), headers=_com_papel())
+    assert r.status_code == status
+    if status == 200:
+        assert visto["fim"] == data_fim
+        assert r.json()["data_fim"] == data_fim

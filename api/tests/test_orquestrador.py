@@ -13,7 +13,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.adapters import registry  # noqa: E402
-from app.adapters.base import BaseAdapter, FonteErroHTTP  # noqa: E402
+from app.adapters.base import BaseAdapter, FonteErroHTTP, ResultadoFonte  # noqa: E402
 from app.config import settings  # noqa: E402
 from app.schemas.busca import BuscaRequest  # noqa: E402
 from app.schemas.oferta import Cabine, Oferta  # noqa: E402
@@ -42,6 +42,13 @@ class _Lenta(BaseAdapter):
     async def buscar(self, req):
         await asyncio.sleep(1)
         return [_oferta("azul", self.nome)]
+
+
+class _Truncada(BaseAdapter):
+    nome = "truncada"
+
+    async def buscar(self, req):
+        return ResultadoFonte(ofertas=[_oferta("azul", self.nome)], truncado=True)
 
 
 class _Quebrada(BaseAdapter):
@@ -86,6 +93,7 @@ def ambiente(monkeypatch):
     monkeypatch.setitem(registry._DISPONIVEIS, "boa", _Boa)
     monkeypatch.setitem(registry._DISPONIVEIS, "lenta", _Lenta)
     monkeypatch.setitem(registry._DISPONIVEIS, "quebrada", _Quebrada)
+    monkeypatch.setitem(registry._DISPONIVEIS, "truncada", _Truncada)
 
     fake = _CacheFake()
     monkeypatch.setattr(orquestrador, "cache_get", fake.get)
@@ -204,3 +212,199 @@ def test_cache_sem_metadados_validos_conta_como_miss(ambiente, monkeypatch):
         ambiente[key] = entrada
         r = asyncio.run(orquestrador.buscar_passagens(_req(), _Sessao()))
         assert r.cache_hit is False and r.fontes_consultadas == ["boa"], entrada
+
+
+def test_fonte_truncada_e_informada_e_cacheada_com_a_marca(ambiente, monkeypatch):
+    monkeypatch.setattr(settings, "fontes_disponibilidade", "boa,truncada")
+    r = asyncio.run(orquestrador.buscar_passagens(_req(), _Sessao()))
+    assert r.fontes_truncadas == ["truncada"] and r.fontes_com_falha == []
+    assert len(r.ofertas) == 2
+    (valor,) = ambiente.values()
+    assert valor["fontes_truncadas"] == ["truncada"]
+    r2 = asyncio.run(orquestrador.buscar_passagens(_req(), _Sessao()))
+    assert r2.cache_hit and r2.fontes_truncadas == ["truncada"]
+
+
+def test_seats_aero_pagina_com_cursor_e_marca_truncado(monkeypatch):
+    import httpx
+    from app.adapters import seats_aero as mod
+
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+    chamadas: list[dict] = []
+
+    monkeypatch.setattr(mod, "_PAGINA", 2)
+
+    def _pagina(n: int, has_more: bool) -> dict:
+        # o item id-dup repete em todas as páginas: tem de ser deduplicado;
+        # o cursor muda a cada resposta: o adapter tem de manter o primeiro
+        return {"data": [{"ID": f"id-{n}-{i}" if i else "id-dup", "Date": "2099-01-15", "YAvailable": True,
+                          "YMileageCost": 1000, "YTotalTaxes": 1000, "TaxesCurrency": "USD", "YDirect": True,
+                          "Route": {"OriginAirport": "GRU", "DestinationAirport": "MIA", "Source": "united"}}
+                         for i in range(2)],
+                "hasMore": has_more, "cursor": 1700000000 + n}
+
+    class _Resp:
+        def __init__(self, d): self._d = d
+        def raise_for_status(self): pass
+        def json(self): return self._d
+
+    async def _get(self, url, params=None, headers=None):
+        chamadas.append(dict(params))
+        return _Resp(_pagina(len(chamadas), has_more=True))
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    r = asyncio.run(mod.SeatsAeroAdapter().buscar(_req()))
+    assert isinstance(r, ResultadoFonte) and r.truncado is True
+    assert len(chamadas) == mod._PAGINAS_MAX
+    assert "cursor" not in chamadas[0]
+    assert chamadas[1]["cursor"] == 1700000001 and chamadas[1]["skip"] == 2
+    assert chamadas[2]["cursor"] == 1700000001 and chamadas[2]["skip"] == 4
+    assert len(r.ofertas) == mod._PAGINAS_MAX + 1  # 1 novo por página + o duplicado uma vez
+
+
+def test_seats_aero_pagina_curta_com_has_more_continua_e_falha_depois_vira_parcial(monkeypatch):
+    import httpx
+    from app.adapters import seats_aero as mod
+
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+    monkeypatch.setattr(mod, "_PAGINA", 10)
+    n = {"v": 0}
+
+    async def _get(self, url, params=None, headers=None):
+        n["v"] += 1
+        if n["v"] == 1:  # página curta (3 < take) mas hasMore=True → continua
+            class R:
+                def raise_for_status(self): pass
+                def json(self):
+                    return {"data": [{"ID": f"a{i}", "Date": "2099-01-15", "YAvailable": True, "YMileageCost": 1,
+                                      "YTotalTaxes": 0, "TaxesCurrency": "USD", "YDirect": True,
+                                      "Route": {"OriginAirport": "GRU", "DestinationAirport": "MIA", "Source": "united"}}
+                                     for i in range(3)], "hasMore": True, "cursor": 7}
+            return R()
+        raise httpx.ReadTimeout("lenta")  # segunda página estoura
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    r = asyncio.run(mod.SeatsAeroAdapter().buscar(_req()))
+    assert n["v"] == 2
+    assert len(r.ofertas) == 3 and r.truncado is False and r.falha_parcial is True
+
+
+def _pagina_ok(ids, has_more=True, cursor=7):
+    class R:
+        def raise_for_status(self): pass
+        def json(self):
+            return {"data": [{"ID": i, "Date": "2099-01-15", "YAvailable": True, "YMileageCost": 1,
+                              "YTotalTaxes": 0, "TaxesCurrency": "USD", "YDirect": True,
+                              "Route": {"OriginAirport": "GRU", "DestinationAirport": "MIA", "Source": "united"}}
+                             for i in ids], "hasMore": has_more, "cursor": cursor}
+    return R()
+
+
+def test_seats_aero_erro_de_rede_em_pagina_seguinte_preserva_parcial(monkeypatch):
+    import httpx
+    from app.adapters import seats_aero as mod
+
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+    n = {"v": 0}
+
+    async def _get(self, url, params=None, headers=None):
+        n["v"] += 1
+        if n["v"] == 1:
+            return _pagina_ok(["a1", "a2"])
+        raise httpx.ConnectError("conexão caiu")
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    r = asyncio.run(mod.SeatsAeroAdapter().buscar(_req()))
+    assert len(r.ofertas) == 2 and r.falha_parcial is True
+
+
+def test_seats_aero_pagina_lenta_nao_perde_as_anteriores(monkeypatch):
+    import httpx
+    from app.adapters import seats_aero as mod
+
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+    monkeypatch.setattr(mod.SeatsAeroAdapter, "timeout_s", 2.5)
+    n = {"v": 0}
+
+    async def _get(self, url, params=None, headers=None):
+        n["v"] += 1
+        if n["v"] == 1:
+            return _pagina_ok(["a1"])
+        await asyncio.sleep(10)  # mais que o orçamento restante
+        return _pagina_ok(["b1"], has_more=False)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    adapter = mod.SeatsAeroAdapter()
+    r = asyncio.run(asyncio.wait_for(adapter.buscar(_req()), timeout=adapter.timeout_s))
+    assert len(r.ofertas) == 1 and r.falha_parcial is True
+
+
+def test_orquestrador_falha_parcial_conta_como_falha_e_nao_cacheia(ambiente, monkeypatch):
+    class _Parcial(BaseAdapter):
+        nome = "parcial"
+
+        async def buscar(self, req):
+            return ResultadoFonte(ofertas=[_oferta("smiles", self.nome)], falha_parcial=True)
+
+    monkeypatch.setitem(registry._DISPONIVEIS, "parcial", _Parcial)
+    monkeypatch.setattr(settings, "fontes_disponibilidade", "parcial")
+    r = asyncio.run(orquestrador.buscar_passagens(_req(), _Sessao()))
+    assert len(r.ofertas) == 1 and r.fontes_com_falha == ["parcial"] and r.fontes_truncadas == []
+    assert ambiente == {}
+
+
+def test_seats_aero_has_more_sem_cursor_marca_truncado(monkeypatch):
+    import httpx
+    from app.adapters import seats_aero as mod
+
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+
+    async def _get(self, url, params=None, headers=None):
+        class R:
+            def raise_for_status(self): pass
+            def json(self): return {"data": [], "hasMore": True}
+        return R()
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    r = asyncio.run(mod.SeatsAeroAdapter().buscar(_req()))
+    assert r.truncado is True and r.ofertas == []
+
+
+@pytest.mark.parametrize("corpo", [[], {"data": "x"}, "texto"])
+def test_seats_aero_formato_inesperado_em_pagina_seguinte_vira_parcial(monkeypatch, corpo):
+    import httpx
+    from app.adapters import seats_aero as mod
+
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+    n = {"v": 0}
+
+    async def _get(self, url, params=None, headers=None):
+        n["v"] += 1
+        if n["v"] == 1:
+            return _pagina_ok(["a1"])
+
+        class R:
+            def raise_for_status(self): pass
+            def json(self): return corpo
+        return R()
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    r = asyncio.run(mod.SeatsAeroAdapter().buscar(_req()))
+    assert len(r.ofertas) == 1 and r.falha_parcial is True
+
+
+def test_seats_aero_formato_inesperado_na_primeira_pagina_propaga(monkeypatch):
+    import httpx
+    from app.adapters import seats_aero as mod
+
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+
+    async def _get(self, url, params=None, headers=None):
+        class R:
+            def raise_for_status(self): pass
+            def json(self): return []
+        return R()
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    with pytest.raises(ValueError):
+        asyncio.run(mod.SeatsAeroAdapter().buscar(_req()))

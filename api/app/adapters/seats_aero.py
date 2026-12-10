@@ -9,7 +9,7 @@ from typing import Optional
 
 import httpx
 
-from app.adapters.base import BaseAdapter, FonteErroHTTP, FonteTimeout
+from app.adapters.base import BaseAdapter, FonteErroHTTP, FonteTimeout, ResultadoFonte
 from app.config import settings
 from app.schemas.busca import BuscaRequest
 from app.schemas.oferta import Cabine, Oferta
@@ -90,44 +90,100 @@ def _build_link_data(slug: str, origem: str, destino: str, data_ida: date) -> st
     return template.format(o=origem, d=destino, dt=data_ida.isoformat())
 
 
+# Paginação do Cached Search (docs: "Pagination"): `cursor` vem na primeira
+# resposta e fica fixo; `skip` = quantidade já recebida. Buscamos até
+# PAGINAS_MAX páginas de PAGINA registros; passando disso o resultado é
+# marcado como truncado e o cliente é avisado. Objetos podem repetir entre
+# páginas, por isso a deduplicação por ID.
+_PAGINA = 1000
+_PAGINAS_MAX = 3
+_TIMEOUT_PAGINA_S = 8.0
+
+
 class SeatsAeroAdapter(BaseAdapter):
     nome = "seats_aero"
+    timeout_s = 30.0  # orçamento total; cada página recebe o que resta dele
 
     def configurado(self) -> bool:
         return bool(settings.seats_aero_api_key)
 
-    async def buscar(self, req: BuscaRequest) -> list[Oferta]:
+    async def buscar(self, req: BuscaRequest) -> ResultadoFonte:
         if not settings.seats_aero_api_key:
             print("[seats_aero] SEATS_AERO_API_KEY vazia, pulando")
-            return []
+            return ResultadoFonte()
 
-        params = {
+        params: dict = {
             "origin_airport": req.origem,
             "destination_airport": req.destino,
             "start_date": req.data_ida.isoformat(),
-            "end_date": (req.data_volta or req.data_ida).isoformat(),
+            "end_date": req.data_fim_efetiva.isoformat(),
             "cabin": CABINE_MAP[req.cabine],
-            "take": 100,
+            "take": _PAGINA,
         }
 
-        try:
-            async with httpx.AsyncClient(timeout=6.0) as client:
-                resp = await client.get(
-                    f"{settings.seats_aero_base_url}/search",
-                    params=params,
-                    headers={"Partner-Authorization": settings.seats_aero_api_key},
-                )
-                resp.raise_for_status()
-                data = resp.json()
-        except httpx.TimeoutException as exc:
-            raise FonteTimeout() from exc
-        except httpx.HTTPStatusError as exc:
-            print(f"[seats_aero] HTTP {exc.response.status_code}: {exc.response.text[:200]}")
-            raise FonteErroHTTP(exc.response.status_code) from exc
+        itens: list[dict] = []
+        vistos: set[str] = set()
+        recebidos = 0
+        cursor_inicial = None  # fixo a partir da primeira resposta (ordenação estável)
+        truncado = False
+        falha_parcial = False
+        # Orçamento total (timeout_s do adapter, aplicado pelo orquestrador): cada
+        # página só pode usar o que resta, com 1 s de folga, para que uma página
+        # lenta não cancele o adapter inteiro e perca as páginas já recebidas.
+        inicio = asyncio.get_running_loop().time()
+        async with httpx.AsyncClient(timeout=_TIMEOUT_PAGINA_S) as client:
+            for pagina_n in range(_PAGINAS_MAX):
+                restante = self.timeout_s - (asyncio.get_running_loop().time() - inicio) - 1.0
+                if pagina_n > 0 and restante < 1.0:
+                    falha_parcial = True
+                    break
+                try:
+                    resp = await asyncio.wait_for(
+                        client.get(
+                            f"{settings.seats_aero_base_url}/search",
+                            params=params,
+                            headers={"Partner-Authorization": settings.seats_aero_api_key},
+                        ),
+                        timeout=max(0.5, min(_TIMEOUT_PAGINA_S, restante)),
+                    )
+                    resp.raise_for_status()
+                    data = resp.json()
+                    if not isinstance(data, dict) or not isinstance(data.get("data", []), list):
+                        raise ValueError("resposta do seats.aero em formato inesperado")
+                except (httpx.HTTPError, asyncio.TimeoutError, ValueError) as exc:
+                    if pagina_n == 0:
+                        if isinstance(exc, (httpx.TimeoutException, asyncio.TimeoutError)):
+                            raise FonteTimeout() from exc
+                        if isinstance(exc, httpx.HTTPStatusError):
+                            print(f"[seats_aero] HTTP {exc.response.status_code}: {exc.response.text[:200]}")
+                            raise FonteErroHTTP(exc.response.status_code) from exc
+                        raise
+                    # Página seguinte falhou (rede, HTTP, JSON): entrega o que já veio
+                    print(f"[seats_aero] página {pagina_n + 1} falhou ({type(exc).__name__}); resultado parcial")
+                    falha_parcial = True
+                    break
+                pagina = data.get("data") or []
+                recebidos += len(pagina)
+                for item in pagina:
+                    ident = str(item.get("ID") or "")
+                    if ident and ident in vistos:
+                        continue
+                    vistos.add(ident)
+                    itens.append(item)
+                if not data.get("hasMore"):
+                    break
+                if cursor_inicial is None:
+                    cursor_inicial = data.get("cursor")
+                if cursor_inicial is None:
+                    truncado = True  # a API diz que há mais, mas não deu cursor para continuar
+                    break
+                params = {**params, "cursor": cursor_inicial, "skip": recebidos}
+            else:
+                truncado = True
 
-        ofertas = self._parse(data, req)
-        print(f"[seats_aero] ok, total={len(ofertas)}")
-        return ofertas
+        ofertas = self._parse({"data": itens}, req)
+        print(f"[seats_aero] ok, total={len(ofertas)} truncado={truncado} falha_parcial={falha_parcial}")
+        return ResultadoFonte(ofertas=ofertas, truncado=truncado, falha_parcial=falha_parcial)
 
     def _parse(self, data: dict, req: BuscaRequest) -> list[Oferta]:
         prefix = _CABINE_PREFIX[req.cabine]

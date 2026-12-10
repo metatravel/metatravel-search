@@ -61,11 +61,13 @@ async def busca(
         origem=req.origem,
         destino=req.destino,
         data_ida=req.data_ida,
+        data_fim=req.data_fim,
         data_volta=req.data_volta,
         cabine=req.cabine,
         total=len(resultado.ofertas),
         cache_hit=resultado.cache_hit,
         fontes_consultadas=resultado.fontes_consultadas,
         fontes_com_falha=resultado.fontes_com_falha,
+        fontes_truncadas=resultado.fontes_truncadas,
         ofertas=resultado.ofertas,
     )

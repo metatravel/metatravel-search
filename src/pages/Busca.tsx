@@ -5,7 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import type { BuscaResponse, Oferta, Trip } from "@/lib/api";
-import { buscarPassagens, fetchTrips } from "@/lib/api";
+import { buscarPassagens, emFila, fetchTrips } from "@/lib/api";
 import { toast } from "sonner";
 import { converterParaBRL, useCotacoes } from "@/lib/cotacoes";
 import type { Cotacoes } from "@/lib/cotacoes";
@@ -800,16 +800,30 @@ const CABINE_SHORT: Record<string, string> = {
 
 const RANGE_OPTIONS = [0, 1, 3, 7, 15, 30, 60] as const;
 
-function gerarDatas(dataBase: string, range: number): string[] {
-  const base = new Date(dataBase + "T00:00:00");
-  const datas: string[] = [];
-  for (let i = -range; i <= range; i++) {
-    const d = new Date(base);
-    d.setDate(d.getDate() + i);
-    datas.push(d.toISOString().slice(0, 10));
-  }
-  return datas;
+/** AAAA-MM-DD em calendário local (sem converter para UTC). */
+function dataLocalISO(d: Date): string {
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
 }
+
+/**
+ * Intervalo [dataBase - range, dataBase + range] em dias civis locais.
+ * Datas anteriores a hoje são cortadas; se o intervalo inteiro já passou,
+ * devolve null para a tela avisar em vez de buscar outra coisa em silêncio.
+ */
+function intervaloDatas(dataBase: string, range: number): { inicio: string; fim: string } | null {
+  const [a, m, d] = dataBase.split("-").map(Number);
+  const somar = (dias: number) => dataLocalISO(new Date(a, m - 1, d + dias));
+  const hoje = dataLocalISO(new Date());
+  const inicio = somar(-range);
+  const fim = somar(range);
+  if (fim < hoje) return null;
+  return { inicio: inicio < hoje ? hoje : inicio, fim };
+}
+
+/** Chamadas simultâneas à API e espaçamento entre inícios (30/min por usuário). */
+const BUSCAS_SIMULTANEAS = 4;
+const ESPACAMENTO_BUSCAS_MS = 2000;
 
 type SavedSearch = { origens: string[]; destinos: string[]; dataIda: string; cabines: string[]; range?: number };
 
@@ -823,7 +837,8 @@ function loadRecentes(): SavedSearch[] {
 function saveRecente(s: SavedSearch) {
   const prev = loadRecentes().filter(
     (r) => !(r.origens.join() === s.origens.join() && r.destinos.join() === s.destinos.join() &&
-             r.dataIda === s.dataIda && r.cabines.slice().sort().join() === s.cabines.slice().sort().join())
+             r.dataIda === s.dataIda && r.cabines.slice().sort().join() === s.cabines.slice().sort().join() &&
+             (r.range ?? 0) === (s.range ?? 0))
   );
   localStorage.setItem(LS_KEY, JSON.stringify([s, ...prev].slice(0, MAX_RECENTES)));
 }
@@ -868,6 +883,9 @@ const Busca = () => {
   // Results
   const [resultado, setResultado] = useState<BuscaResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [progresso, setProgresso] = useState<{ feitas: number; total: number } | null>(null);
+  // Impede busca sobreposta (Enter no campo de data, "Recentes") enquanto outra roda.
+  const buscandoRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   // Filters
@@ -983,8 +1001,11 @@ const Busca = () => {
     const _destinos = overrides?.destinos ?? destinos;
     const _dataIda = overrides?.dataIda ?? dataIda;
     const _cabines = overrides?.cabines ?? cabines;
-    const _range = overrides?.range ?? range;
+    // Busca salva sem range (formato antigo) é busca de data exata, não o range atual da tela.
+    const _range = overrides ? (overrides.range ?? 0) : range;
     if (!_origens.length || !_destinos.length || !_dataIda || !_cabines.length) return;
+    if (buscandoRef.current) return;
+    buscandoRef.current = true;
     setLoading(true);
     setError(null);
     setResultado(null);
@@ -995,14 +1016,24 @@ const Busca = () => {
     setTableSearch("");
 
     try {
-      const datas = gerarDatas(_dataIda, _range);
+      // Uma chamada por origem × destino × cabine; o intervalo de datas vai na própria
+      // chamada (data_ida..data_fim), em vez de uma chamada por dia.
+      const intervalo = intervaloDatas(_dataIda, _range);
+      if (!intervalo) {
+        throw new Error("A data escolhida já passou. Informe uma data a partir de hoje.");
+      }
+      const { inicio, fim } = intervalo;
       const combos = _origens.flatMap((o) =>
-        _destinos.flatMap((d) =>
-          _cabines.flatMap((c) => datas.map((dt) => [o, d, c, dt] as [string, string, string, string]))
-        )
+        _destinos.flatMap((d) => _cabines.map((c) => [o, d, c] as [string, string, string]))
       );
-      const settled = await Promise.allSettled(
-        combos.map(([o, d, c, dt]) => buscarPassagens({ origem: o, destino: d, data_ida: dt, cabine: c }))
+      setProgresso({ feitas: 0, total: combos.length });
+      const settled = await emFila(
+        combos.map(([o, d, c]) => () =>
+          buscarPassagens({ origem: o, destino: d, data_ida: inicio, data_fim: _range > 0 ? fim : undefined, cabine: c })
+        ),
+        BUSCAS_SIMULTANEAS,
+        (feitas, total) => setProgresso({ feitas, total }),
+        ESPACAMENTO_BUSCAS_MS,
       );
       const results = settled
         .filter((r): r is PromiseFulfilledResult<BuscaResponse> => r.status === "fulfilled")
@@ -1015,7 +1046,8 @@ const Busca = () => {
       const combined: BuscaResponse = {
         origem: _origens.join(","),
         destino: _destinos.join(","),
-        data_ida: _dataIda,
+        data_ida: inicio,
+        data_fim: _range > 0 ? fim : null,
         data_volta: null,
         cabine: _cabines[0],
         total: results.reduce((s, r) => s + r.total, 0),
@@ -1035,12 +1067,18 @@ const Busca = () => {
       if (fontesComFalha.length > 0) {
         toast.warning(`Fonte sem resposta (${fontesComFalha.join(", ")}): o resultado pode estar incompleto.`);
       }
+      const fontesTruncadas = Array.from(new Set(results.flatMap((r) => r.fontes_truncadas ?? [])));
+      if (fontesTruncadas.length > 0) {
+        toast.warning("Há mais resultados do que o limite da busca. Reduza o intervalo de datas para ver tudo.");
+      }
       saveRecente({ origens: _origens, destinos: _destinos, dataIda: _dataIda, cabines: _cabines, range: _range });
       setRecentes(loadRecentes());
     } catch (err: any) {
       setError(err.message || "Erro ao buscar passagens. Tente novamente.");
     } finally {
+      buscandoRef.current = false;
       setLoading(false);
+      setProgresso(null);
     }
   };
 
@@ -1048,6 +1086,7 @@ const Busca = () => {
 
 
   const applyRecente = (s: SavedSearch) => {
+    if (buscandoRef.current) return; // não troca os campos enquanto outra busca roda
     setOrigens(s.origens);
     setDestinos(s.destinos);
     setDataIda(s.dataIda);
@@ -1226,6 +1265,19 @@ const Busca = () => {
           <div className="flex flex-col items-center justify-center py-28 gap-4">
             <div className="h-10 w-10 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
             <p className="text-muted-foreground text-sm">Buscando disponibilidade em todos os programas...</p>
+            {progresso && progresso.total > 1 && (
+              <div className="w-64">
+                <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                  <div
+                    className="h-full bg-primary transition-all"
+                    style={{ width: `${Math.round((progresso.feitas / progresso.total) * 100)}%` }}
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground text-center mt-2">
+                  {progresso.feitas} de {progresso.total} consultas
+                </p>
+              </div>
+            )}
           </div>
         )}
 
