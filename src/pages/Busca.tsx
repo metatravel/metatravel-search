@@ -397,7 +397,7 @@ function TripCard({
     const missing = trip.booking_links
       .map((bl) => labelToProgSlug(bl.label))
       .filter((slug): slug is string =>
-        !!slug && !findRow(slug) && !(slug in extraInfo)
+        !!slug && !findRow(slug)?.cabines[activeCabine] && !(slug in extraInfo)
       );
     if (!missing.length) return;
     setLoadingExtra(true);
