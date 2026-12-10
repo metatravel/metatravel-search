@@ -31,7 +31,8 @@ class ResultadoFonte:
     """Retorno opcional de buscar(): ofertas mais a indicação de truncamento."""
 
     ofertas: list[Oferta] = field(default_factory=list)
-    truncado: bool = False  # a fonte tinha mais resultados do que o limite buscado
+    truncado: bool = False       # a fonte tinha mais resultados do que o limite buscado
+    falha_parcial: bool = False  # uma página seguinte falhou: resultado incompleto por erro
 
 
 class BaseAdapter(ABC):

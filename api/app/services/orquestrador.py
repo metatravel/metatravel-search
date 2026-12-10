@@ -116,6 +116,11 @@ async def buscar_passagens(req: BuscaRequest, session: AsyncSession) -> Resultad
             continue
         if resultado.truncado:
             truncadas.append(adapter.nome)
+        if resultado.falha_parcial:
+            # Erro no meio da paginação: aproveita o que veio, mas conta como falha
+            # (não vai para o cache e a tela avisa que pode estar incompleto).
+            logger.warning("[orquestrador] fonte %s respondeu parcialmente", adapter.nome)
+            com_falha.append(adapter.nome)
         todas.extend(resultado.ofertas)
 
     # Filtra por programas se o usuário especificou
