@@ -224,3 +224,22 @@ def test_busca_intervalo_de_datas(client, monkeypatch, data_fim, status):
     if status == 200:
         assert visto["fim"] == data_fim
         assert r.json()["data_fim"] == data_fim
+
+
+@pytest.mark.parametrize("extra,status", [
+    ({"data_volta": "2099-01-20"}, 200),
+    ({"data_volta": "2099-01-10"}, 422),                               # antes da ida
+    ({"data_volta": "2099-01-20", "data_volta_fim": "2099-01-25"}, 200),
+    ({"data_volta_fim": "2099-01-25"}, 422),                           # sem data_volta
+    ({"data_volta": "2099-01-20", "data_volta_fim": "2099-01-19"}, 422),
+])
+def test_busca_ida_e_volta_validacao(client, monkeypatch, extra, status):
+    from app.api import busca as mod
+    from app.services.orquestrador import ResultadoBusca
+
+    async def _fake(req, session):
+        return ResultadoBusca(ofertas=[], cache_hit=True)
+
+    monkeypatch.setattr(mod, "buscar_passagens", _fake)
+    r = client.post("/api/busca", json=dict(_BUSCA, **extra), headers=_com_papel())
+    assert r.status_code == status, r.text

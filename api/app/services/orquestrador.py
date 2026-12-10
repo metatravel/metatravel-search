@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.base import BaseAdapter, ResultadoFonte
 from app.adapters.registry import fontes_ativas
 from app.schemas.busca import BuscaRequest
-from app.schemas.oferta import Oferta
+from app.schemas.oferta import Oferta, Sentido
 from app.services.cache import cache_get, cache_set
 from app.services.cash_enrichment import enriquecer_com_cash
 from app.services.valoracao import valorar_ofertas
@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 CACHE_TTL_S = 900
 # Versão do formato gravado no cache; mudar o formato = mudar a versão (evita
 # servir entrada antiga incompatível).
-_CACHE_VERSAO = "v3"
+_CACHE_VERSAO = "v5"  # v5: atualizado_em com fuso
 
 
 @dataclass
@@ -41,7 +41,8 @@ def _cache_key(req: BuscaRequest) -> str:
     programas_str = ",".join(sorted(req.programas)) if req.programas else ""
     payload = (
         f"{req.origem}:{req.destino}:{req.data_ida}:{req.data_fim_efetiva}:{req.cabine}:"
-        f"{req.adultos}:{programas_str}:{int(req.enriquecer_cash)}"
+        f"{req.adultos}:{programas_str}:{int(req.enriquecer_cash)}:"
+        f"{req.data_volta}:{req.data_volta_fim}"
     )
     digest = hashlib.sha256(payload.encode()).hexdigest()[:16]
     return f"busca:{_CACHE_VERSAO}:{digest}"
@@ -75,11 +76,15 @@ def _ler_cache(cached: object) -> ResultadoBusca | None:
         return None
 
 
-async def _buscar_em(adapter: BaseAdapter, req: BuscaRequest) -> ResultadoFonte | Exception:
+async def _buscar_em(adapter: BaseAdapter, req: BuscaRequest, sentido: Sentido) -> ResultadoFonte | Exception:
     """Roda uma fonte com o timeout dela; devolve a exceção em vez de levantar."""
     try:
         r = await asyncio.wait_for(adapter.buscar(req), timeout=adapter.timeout_s)
-        return r if isinstance(r, ResultadoFonte) else ResultadoFonte(ofertas=list(r))
+        r = r if isinstance(r, ResultadoFonte) else ResultadoFonte(ofertas=list(r))
+        if sentido is Sentido.VOLTA:
+            for o in r.ofertas:
+                o.sentido = Sentido.VOLTA
+        return r
     except asyncio.TimeoutError:
         return TimeoutError(f"{adapter.nome}: sem resposta em {adapter.timeout_s:.0f}s")
     except Exception as exc:  # noqa: BLE001 — a falha é registrada, não propagada
@@ -104,19 +109,26 @@ async def buscar_passagens(req: BuscaRequest, session: AsyncSession) -> Resultad
     logger.info("[orquestrador] busca %s->%s %s via %s", req.origem, req.destino, req.data_ida,
                 [a.nome for a in adapters])
 
-    resultados = await asyncio.gather(*(_buscar_em(a, req) for a in adapters))
+    # Ida e volta = duas buscas só-ida (origem→destino e destino→origem), nas
+    # mesmas fontes, em paralelo. A volta não tem preço combinado: o agente soma.
+    tarefas = [(a, _buscar_em(a, req, Sentido.IDA)) for a in adapters]
+    volta = req.trecho_volta()
+    if volta is not None:
+        tarefas += [(a, _buscar_em(a, volta, Sentido.VOLTA)) for a in adapters]
+    resultados = await asyncio.gather(*(t for _, t in tarefas))
 
     todas: list[Oferta] = []
     com_falha: list[str] = []
     truncadas: list[str] = []
-    for adapter, resultado in zip(adapters, resultados):
+    for (adapter, _), resultado in zip(tarefas, resultados):
         if isinstance(resultado, Exception):
             logger.warning("[orquestrador] fonte %s falhou: %s", adapter.nome, resultado)
-            com_falha.append(adapter.nome)
+            if adapter.nome not in com_falha:
+                com_falha.append(adapter.nome)
             continue
-        if resultado.truncado:
+        if resultado.truncado and adapter.nome not in truncadas:
             truncadas.append(adapter.nome)
-        if resultado.falha_parcial:
+        if resultado.falha_parcial and adapter.nome not in com_falha:
             # Erro no meio da paginação: aproveita o que veio, mas conta como falha
             # (não vai para o cache e a tela avisa que pode estar incompleto).
             logger.warning("[orquestrador] fonte %s respondeu parcialmente", adapter.nome)

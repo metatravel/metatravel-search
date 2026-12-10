@@ -15,7 +15,7 @@ from app.schemas.oferta import Oferta
 from app.services.cache import cache_get, cache_set
 from app.services.ptax import get_ptax_brl
 
-_REDIS_KEY = "cotacoes:vigor:all"
+_REDIS_KEY = "cotacoes:vigor:v2"  # v2: só programas ativos
 _REDIS_TTL = 300  # 5 minutos
 
 # Cache em memória: usa dict mutável para evitar 'global' em async
@@ -49,6 +49,7 @@ async def _cotacoes_vigentes(session: AsyncSession) -> dict[str, Decimal]:
                c.valor_brl
         FROM   {SCHEMA}.programas_milhas p
         JOIN   {SCHEMA}.cotacoes_milheiro c ON c.programa_id = p.id
+        WHERE  p.ativo
         ORDER  BY p.slug, c.vigente_desde DESC
     """)
     try:
