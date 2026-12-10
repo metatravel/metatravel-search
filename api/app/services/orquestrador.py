@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 CACHE_TTL_S = 900
 # Versão do formato gravado no cache; mudar o formato = mudar a versão (evita
 # servir entrada antiga incompatível).
-_CACHE_VERSAO = "v2"
+_CACHE_VERSAO = "v3"
 
 
 @dataclass
@@ -39,7 +39,7 @@ class ResultadoBusca:
 def _cache_key(req: BuscaRequest) -> str:
     programas_str = ",".join(sorted(req.programas)) if req.programas else ""
     payload = (
-        f"{req.origem}:{req.destino}:{req.data_ida}:{req.data_volta}:{req.cabine}:"
+        f"{req.origem}:{req.destino}:{req.data_ida}:{req.data_fim_efetiva}:{req.cabine}:"
         f"{req.adultos}:{programas_str}:{int(req.enriquecer_cash)}"
     )
     digest = hashlib.sha256(payload.encode()).hexdigest()[:16]

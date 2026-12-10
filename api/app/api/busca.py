@@ -61,6 +61,7 @@ async def busca(
         origem=req.origem,
         destino=req.destino,
         data_ida=req.data_ida,
+        data_fim=req.data_fim,
         data_volta=req.data_volta,
         cabine=req.cabine,
         total=len(resultado.ofertas),

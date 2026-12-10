@@ -5,7 +5,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import type { BuscaResponse, Oferta, Trip } from "@/lib/api";
-import { buscarPassagens, fetchTrips } from "@/lib/api";
+import { buscarPassagens, emFila, fetchTrips } from "@/lib/api";
 import { toast } from "sonner";
 import { converterParaBRL, useCotacoes } from "@/lib/cotacoes";
 import type { Cotacoes } from "@/lib/cotacoes";
@@ -800,16 +800,20 @@ const CABINE_SHORT: Record<string, string> = {
 
 const RANGE_OPTIONS = [0, 1, 3, 7, 15, 30, 60] as const;
 
-function gerarDatas(dataBase: string, range: number): string[] {
-  const base = new Date(dataBase + "T00:00:00");
-  const datas: string[] = [];
-  for (let i = -range; i <= range; i++) {
-    const d = new Date(base);
-    d.setDate(d.getDate() + i);
-    datas.push(d.toISOString().slice(0, 10));
-  }
-  return datas;
+/** Intervalo [dataBase - range, dataBase + range], sem datas no passado. */
+function intervaloDatas(dataBase: string, range: number): { inicio: string; fim: string } {
+  const somar = (dias: number) => {
+    const d = new Date(dataBase + "T00:00:00");
+    d.setDate(d.getDate() + dias);
+    return d.toISOString().slice(0, 10);
+  };
+  const hoje = new Date().toISOString().slice(0, 10);
+  const inicio = somar(-range);
+  return { inicio: inicio < hoje ? hoje : inicio, fim: somar(range) };
 }
+
+/** Chamadas simultâneas à API: abaixo do limite de 30/min por usuário. */
+const BUSCAS_SIMULTANEAS = 4;
 
 type SavedSearch = { origens: string[]; destinos: string[]; dataIda: string; cabines: string[]; range?: number };
 
@@ -868,6 +872,7 @@ const Busca = () => {
   // Results
   const [resultado, setResultado] = useState<BuscaResponse | null>(null);
   const [loading, setLoading] = useState(false);
+  const [progresso, setProgresso] = useState<{ feitas: number; total: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Filters
@@ -995,14 +1000,19 @@ const Busca = () => {
     setTableSearch("");
 
     try {
-      const datas = gerarDatas(_dataIda, _range);
+      // Uma chamada por origem × destino × cabine; o intervalo de datas vai na própria
+      // chamada (data_ida..data_fim), em vez de uma chamada por dia.
+      const { inicio, fim } = intervaloDatas(_dataIda, _range);
       const combos = _origens.flatMap((o) =>
-        _destinos.flatMap((d) =>
-          _cabines.flatMap((c) => datas.map((dt) => [o, d, c, dt] as [string, string, string, string]))
-        )
+        _destinos.flatMap((d) => _cabines.map((c) => [o, d, c] as [string, string, string]))
       );
-      const settled = await Promise.allSettled(
-        combos.map(([o, d, c, dt]) => buscarPassagens({ origem: o, destino: d, data_ida: dt, cabine: c }))
+      setProgresso({ feitas: 0, total: combos.length });
+      const settled = await emFila(
+        combos.map(([o, d, c]) => () =>
+          buscarPassagens({ origem: o, destino: d, data_ida: inicio, data_fim: _range > 0 ? fim : undefined, cabine: c })
+        ),
+        BUSCAS_SIMULTANEAS,
+        (feitas, total) => setProgresso({ feitas, total }),
       );
       const results = settled
         .filter((r): r is PromiseFulfilledResult<BuscaResponse> => r.status === "fulfilled")
@@ -1015,7 +1025,8 @@ const Busca = () => {
       const combined: BuscaResponse = {
         origem: _origens.join(","),
         destino: _destinos.join(","),
-        data_ida: _dataIda,
+        data_ida: inicio,
+        data_fim: _range > 0 ? fim : null,
         data_volta: null,
         cabine: _cabines[0],
         total: results.reduce((s, r) => s + r.total, 0),
@@ -1041,6 +1052,7 @@ const Busca = () => {
       setError(err.message || "Erro ao buscar passagens. Tente novamente.");
     } finally {
       setLoading(false);
+      setProgresso(null);
     }
   };
 
@@ -1226,6 +1238,19 @@ const Busca = () => {
           <div className="flex flex-col items-center justify-center py-28 gap-4">
             <div className="h-10 w-10 border-4 border-primary/20 border-t-primary rounded-full animate-spin" />
             <p className="text-muted-foreground text-sm">Buscando disponibilidade em todos os programas...</p>
+            {progresso && progresso.total > 1 && (
+              <div className="w-64">
+                <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                  <div
+                    className="h-full bg-primary transition-all"
+                    style={{ width: `${Math.round((progresso.feitas / progresso.total) * 100)}%` }}
+                  />
+                </div>
+                <p className="text-xs text-muted-foreground text-center mt-2">
+                  {progresso.feitas} de {progresso.total} consultas
+                </p>
+              </div>
+            )}
           </div>
         )}
 

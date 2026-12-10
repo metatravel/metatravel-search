@@ -105,7 +105,7 @@ class SeatsAeroAdapter(BaseAdapter):
             "origin_airport": req.origem,
             "destination_airport": req.destino,
             "start_date": req.data_ida.isoformat(),
-            "end_date": (req.data_volta or req.data_ida).isoformat(),
+            "end_date": req.data_fim_efetiva.isoformat(),
             "cabin": CABINE_MAP[req.cabine],
             "take": 100,
         }
