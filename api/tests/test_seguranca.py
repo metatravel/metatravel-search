@@ -195,7 +195,7 @@ def test_busca_sem_fonte_configurada_503(client, monkeypatch):
     assert r.status_code == 503
 
 
-@pytest.mark.parametrize("origem", [123, None, ["GRU"]])
+@pytest.mark.parametrize("origem", [123, None, ["GRU"], "123", "GR1", "ÀBC", "GRUU", " GR"])
 def test_busca_iata_invalido_422(client, origem):
     body = dict(_BUSCA, origem=origem)
     r = client.post("/api/busca", json=body, headers={"Authorization": f"Bearer {_token(ADMIN_ID)}"})

@@ -58,11 +58,14 @@ def _ler_cache(cached: object) -> ResultadoBusca | None:
     """Entrada de cache em formato inesperado ou corrompida conta como miss."""
     if not isinstance(cached, dict) or not isinstance(cached.get("ofertas"), list):
         return None
+    fontes = cached.get("fontes_consultadas")
+    if not isinstance(fontes, list) or not fontes or not all(isinstance(f, str) for f in fontes):
+        return None
     try:
         return ResultadoBusca(
             ofertas=_deserialize(cached["ofertas"]),
             cache_hit=True,
-            fontes_consultadas=list(cached.get("fontes_consultadas") or []),
+            fontes_consultadas=list(fontes),
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("[orquestrador] cache inválido, ignorando: %s", exc)

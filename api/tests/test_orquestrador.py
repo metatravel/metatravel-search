@@ -190,3 +190,17 @@ def test_todas_as_fontes_falhando_e_informado(ambiente, monkeypatch):
     assert r.ofertas == []
     assert sorted(r.fontes_com_falha) == ["lenta", "quebrada"]
     assert ambiente == {}
+
+
+def test_cache_sem_metadados_validos_conta_como_miss(ambiente, monkeypatch):
+    monkeypatch.setattr(settings, "fontes_disponibilidade", "boa")
+    key = orquestrador._cache_key(_req())
+    for entrada in (
+        {"ofertas": []},                                   # sem fontes_consultadas
+        {"ofertas": [], "fontes_consultadas": []},         # vazio
+        {"ofertas": [], "fontes_consultadas": "boa"},      # string, não lista
+        {"ofertas": [], "fontes_consultadas": [1, None]},  # itens não textuais
+    ):
+        ambiente[key] = entrada
+        r = asyncio.run(orquestrador.buscar_passagens(_req(), _Sessao()))
+        assert r.cache_hit is False and r.fontes_consultadas == ["boa"], entrada
