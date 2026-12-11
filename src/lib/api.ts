@@ -107,6 +107,23 @@ export interface BuscaRequest {
   programas?: string[];
 }
 
+// ── Aeroportos (autocomplete) ─────────────────────────────────────────────────
+
+export interface Aeroporto {
+  iata: string;
+  name: string;
+  city: string;
+  country: string;
+}
+
+/** Autocomplete de aeroportos por IATA, cidade ou nome. Falha vira lista vazia (o campo aceita IATA digitado). */
+export async function buscarAeroportos(q: string): Promise<Aeroporto[]> {
+  if (!q.trim()) return [];
+  const res = await fetch(`${API_BASE}/airports?q=${encodeURIComponent(q)}`);
+  if (!res.ok) return [];
+  return res.json();
+}
+
 export async function fetchProgramas(): Promise<Programa[]> {
   const res = await fetch(`${API_BASE}/programas`);
   if (!res.ok) throw new Error("Erro ao carregar programas");

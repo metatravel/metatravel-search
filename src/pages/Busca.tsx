@@ -1,44 +1,25 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeftRight, ChevronDown, Clock, ExternalLink, Info, Search, SearchX, SlidersHorizontal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import Modal from "@/components/Modal";
-import type { BuscaResponse, Oferta, Trip } from "@/lib/api";
+import AeroportosInput from "@/components/AeroportosInput";
+import AirlineLogo from "@/components/AirlineLogo";
+import TotalBrl from "@/components/TotalBrl";
+import type { BuscaResponse, Trip } from "@/lib/api";
 import { buscarPassagens, emFila, fetchTrips, mensagemErro } from "@/lib/api";
 import { toast } from "sonner";
 import { useSearchParams } from "react-router-dom";
-import { converterParaBRL, useCotacoes } from "@/lib/cotacoes";
+import { useCotacoes } from "@/lib/cotacoes";
 import type { Cotacoes } from "@/lib/cotacoes";
+import { dataISOValida, dataLocalISO } from "@/lib/datas";
+import { formatMilhas, formatRelativeTime } from "@/lib/formato";
+import { groupOfertas, type ResultRow } from "@/lib/ofertas";
+import { CABINE_LABELS, CABINES_ORDER, PROGRAM_IATA, PROGRAM_NAMES, type Cabine } from "@/lib/programas";
+import { computeTotalBrl, formatBRL } from "@/lib/valor";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
-
-const CABINES_ORDER = ["economica", "premium_economica", "executiva", "primeira"] as const;
-type Cabine = typeof CABINES_ORDER[number];
-const CABINE_LABELS: Record<Cabine, string> = {
-  economica: "Econômica",
-  premium_economica: "Premium",
-  executiva: "Executiva",
-  primeira: "Primeira",
-};
-
-const PROGRAM_NAMES: Record<string, string> = {
-  aeroplan: "Aeroplan", aadvantage: "American", alaska: "Alaska", smiles: "Smiles",
-  azul: "Azul", latam_pass: "LATAM Pass", united: "United", delta: "Delta SkyMiles",
-  emirates: "Emirates", avios_british: "British Airways", avios_qatar: "Qatar Airways",
-  avios_iberia: "Iberia", flying_blue: "Flying Blue", singapore: "Singapore",
-  turkish: "Turkish", lufthansa: "Lufthansa", tap: "TAP", finnair_plus: "Finnair",
-  virgin_atlantic: "Virgin Atlantic", etihad: "Etihad", qantas: "Qantas",
-};
-
-const PROGRAM_IATA: Record<string, string> = {
-  aeroplan: "AC", aadvantage: "AA", alaska: "AS", smiles: "G3", azul: "AD",
-  latam_pass: "LA", united: "UA", delta: "DL", emirates: "EK", avios_british: "BA",
-  avios_qatar: "QR", avios_iberia: "IB", flying_blue: "AF", singapore: "SQ",
-  turkish: "TK", lufthansa: "LH", tap: "TP", finnair_plus: "AY",
-  virgin_atlantic: "VS", etihad: "EY", qantas: "QF",
-};
 
 const LABEL_TO_SLUG: Record<string, string> = {
   "aeroplan": "aeroplan", "air canada aeroplan": "aeroplan",
@@ -75,49 +56,7 @@ const DIAS_PT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
 
 const PAGE_SIZE = 25;
 
-// ─── Types ───────────────────────────────────────────────────────────────────
-
-type CabineInfo = {
-  milhas: number; paradas: number; link_reserva: string | null;
-  taxas_brl: number | null; taxas_valor: number; taxas_moeda: string;
-  custo_total_brl: number | null;
-  preco_cash_brl: number | null;
-  valor_milheiro_brl: number | null;
-  economia_percentual: number | null;
-  qualidade_resgate: string | null;
-};
-
-type ResultRow = {
-  key: string; data_ida: string; atualizado_em: string;
-  programa: string; origem: string; destino: string; sentido: "ida" | "volta";
-  cabines: Partial<Record<string, CabineInfo>>;
-};
-
 // ─── Helpers ─────────────────────────────────────────────────────────────────
-
-function formatRelativeTime(isoDate: string): string {
-  const diff = Date.now() - new Date(isoDate).getTime();
-  const mins = Math.floor(diff / 60000);
-  if (mins < 1) return "Agora mesmo";
-  if (mins < 60) return `${mins}min atrás`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h atrás`;
-  return `${Math.floor(hrs / 24)}d atrás`;
-}
-
-function formatBRL(v: number | null): string {
-  if (v == null) return "—";
-  const n = typeof v === "string" ? parseFloat(v) : v;
-  return "R$ " + n.toFixed(2).replace(".", ",");
-}
-
-function formatMilhas(m: number): string {
-  if (m >= 1000) {
-    const k = m / 1000;
-    return (k % 1 === 0 ? k.toString() : k.toFixed(1)) + "k pts";
-  }
-  return m + " pts";
-}
 
 function formatDuration(mins: number | null): string {
   if (!mins) return "";
@@ -139,231 +78,7 @@ function layoverMinutes(arr: string, dep: string): number {
   return diff;
 }
 
-function groupOfertas(ofertas: Oferta[]): ResultRow[] {
-  const map = new Map<string, ResultRow>();
-  for (const o of ofertas) {
-    const key = `${o.sentido ?? "ida"}|${o.data_ida}|${o.programa}|${o.origem}|${o.destino}`;
-    if (!map.has(key)) {
-      map.set(key, { key, data_ida: o.data_ida, atualizado_em: o.atualizado_em, programa: o.programa, origem: o.origem, destino: o.destino, sentido: o.sentido ?? "ida", cabines: {} });
-    }
-    const row = map.get(key)!;
-    row.cabines[o.cabine] = {
-      milhas: o.milhas, paradas: o.paradas, link_reserva: o.link_reserva,
-      taxas_brl: o.taxas_brl, taxas_valor: o.taxas_valor,
-      taxas_moeda: o.taxas_moeda, custo_total_brl: o.custo_total_brl,
-      preco_cash_brl: o.preco_cash_brl ?? null,
-      valor_milheiro_brl: o.valor_milheiro_brl ?? null,
-      economia_percentual: o.economia_percentual ?? null,
-      qualidade_resgate: o.qualidade_resgate ?? null,
-    };
-    if (o.atualizado_em > row.atualizado_em) row.atualizado_em = o.atualizado_em;
-  }
-  return Array.from(map.values());
-}
-
-// ─── renderTotal ─────────────────────────────────────────────────────────────
-
-function computeTotalBrl(info: CabineInfo, cotacoes: Cotacoes | null): number | null {
-  if (info.custo_total_brl == null) return null;
-  const milhasBrl = Number(info.custo_total_brl) - Number(info.taxas_brl ?? 0);
-  const taxasValor = Number(info.taxas_valor);
-  const isEstrangeira = info.taxas_moeda !== "BRL" && taxasValor > 0;
-  let taxasBrlFinal = Number(info.taxas_brl ?? 0);
-  if (isEstrangeira) {
-    const converted = converterParaBRL(taxasValor, info.taxas_moeda, cotacoes);
-    if (converted != null) taxasBrlFinal = converted;
-  }
-  return milhasBrl + taxasBrlFinal;
-}
-
-function renderTotal(info: CabineInfo, cotacoes: Cotacoes | null): React.ReactNode {
-  const milhasBrl = Number(info.custo_total_brl) - Number(info.taxas_brl ?? 0);
-  const taxasValor = Number(info.taxas_valor);
-  const isEstrangeira = info.taxas_moeda !== "BRL" && taxasValor > 0;
-  let taxasBrlFinal = Number(info.taxas_brl ?? 0);
-  let isAproximado = false;
-  if (isEstrangeira) {
-    const converted = converterParaBRL(taxasValor, info.taxas_moeda, cotacoes);
-    if (converted != null) { taxasBrlFinal = converted; isAproximado = true; }
-  }
-  const total = milhasBrl + taxasBrlFinal;
-  const hasTaxa = taxasValor > 0;
-  const tooltipContent = (
-    <div className="space-y-1 text-xs">
-      {isEstrangeira && (
-        <div className="flex justify-between gap-4">
-          <span className="text-muted-foreground">Taxa original:</span>
-          <span className="font-medium">{info.taxas_moeda} {taxasValor.toFixed(2).replace(".", ",")}</span>
-        </div>
-      )}
-      {hasTaxa && (
-        <div className="flex justify-between gap-4">
-          <span className="text-muted-foreground">Taxa em R$:</span>
-          <span className="font-medium">{formatBRL(taxasBrlFinal)}</span>
-        </div>
-      )}
-      <div className="flex justify-between gap-4">
-        <span className="text-muted-foreground">Passagem:</span>
-        <span className="font-medium">{formatBRL(milhasBrl)}</span>
-      </div>
-      {isAproximado && (
-        <p className="text-[10px] text-muted-foreground/60 pt-0.5 border-t border-border">valores aproximados</p>
-      )}
-    </div>
-  );
-  if (hasTaxa) {
-    return (
-      <Tooltip>
-        <TooltipTrigger asChild>
-          <span className="cursor-help inline-flex items-center gap-0.5 font-bold text-green-600 dark:text-green-400">
-            {formatBRL(total)}
-            {isAproximado && <span className="text-[10px] opacity-60 font-normal">≈</span>}
-          </span>
-        </TooltipTrigger>
-        <TooltipContent side="top">{tooltipContent}</TooltipContent>
-      </Tooltip>
-    );
-  }
-  return <span className="font-bold text-green-600 dark:text-green-400">{formatBRL(total)}</span>;
-}
-
-// ─── IATAChipInput ────────────────────────────────────────────────────────────
-
-interface Airport { iata: string; name: string; city: string; country: string; }
-const API_BASE = import.meta.env.VITE_API_URL ?? "";
-async function fetchAirports(q: string): Promise<Airport[]> {
-  if (!q.trim()) return [];
-  const res = await fetch(`${API_BASE}/api/airports?q=${encodeURIComponent(q)}`);
-  if (!res.ok) return [];
-  return res.json();
-}
-
-function IATAChipInput({
-  label, values, onChange, placeholder = "Ex: GRU",
-}: {
-  label: string; values: string[]; onChange: (v: string[]) => void; placeholder?: string;
-}) {
-  const [inputVal, setInputVal] = useState("");
-  const [results, setResults] = useState<Airport[]>([]);
-  const [showDropdown, setShowDropdown] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const containerRef = useRef<HTMLDivElement>(null);
-  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    if (debounceRef.current) clearTimeout(debounceRef.current);
-    if (!inputVal.trim()) { setResults([]); setLoading(false); return; }
-    setLoading(true);
-    debounceRef.current = setTimeout(async () => {
-      const data = await fetchAirports(inputVal);
-      setResults(data);
-      setLoading(false);
-      setShowDropdown(data.length > 0);
-    }, 200);
-    return () => { if (debounceRef.current) clearTimeout(debounceRef.current); };
-  }, [inputVal]);
-
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setShowDropdown(false);
-      }
-    };
-    document.addEventListener("mousedown", handler);
-    return () => document.removeEventListener("mousedown", handler);
-  }, []);
-
-  const addIata = (iata: string) => {
-    const upper = iata.toUpperCase().trim();
-    if (upper.length >= 3 && !values.includes(upper)) {
-      onChange([...values, upper]);
-    }
-    setInputVal("");
-    setShowDropdown(false);
-    inputRef.current?.focus();
-  };
-
-  const handleKey = (e: React.KeyboardEvent) => {
-    if (e.key === "Enter" && inputVal.trim()) {
-      e.preventDefault();
-      if (results.length > 0) {
-        addIata(results[0].iata);
-      } else if (inputVal.trim().length === 3) {
-        addIata(inputVal.trim());
-      }
-    } else if (e.key === "Backspace" && !inputVal && values.length) {
-      onChange(values.slice(0, -1));
-    } else if (e.key === "Escape") {
-      setShowDropdown(false);
-    }
-  };
-
-  return (
-    <div className="space-y-1 relative" ref={containerRef}>
-      <label className="text-xs font-medium text-muted-foreground">{label}</label>
-      <div
-        className="flex flex-wrap gap-1 items-center border border-border rounded-lg px-2 py-1 min-w-[180px] min-h-[38px] bg-background cursor-text focus-within:ring-1 focus-within:ring-ring"
-        onClick={() => inputRef.current?.focus()}
-      >
-        {values.map((v) => (
-          <span key={v} className="flex items-center gap-0.5 bg-primary/10 text-primary border border-primary/20 rounded px-1.5 py-0.5 text-xs font-mono font-semibold">
-            {v}
-            <button
-              type="button"
-              onClick={(e) => { e.stopPropagation(); onChange(values.filter((x) => x !== v)); }}
-              className="ml-0.5 hover:text-destructive transition-colors leading-none"
-            >×</button>
-          </span>
-        ))}
-        <input
-          ref={inputRef}
-          value={inputVal}
-          onChange={(e) => { setInputVal(e.target.value.toUpperCase()); setShowDropdown(true); }}
-          onKeyDown={handleKey}
-          onFocus={() => { if (results.length) setShowDropdown(true); }}
-          placeholder={values.length === 0 ? placeholder : ""}
-          className="outline-none bg-transparent text-sm min-w-[60px] flex-1 font-mono uppercase"
-        />
-      </div>
-      {/* Autocomplete dropdown */}
-      {showDropdown && (
-        <div className="absolute top-full mt-1 left-0 z-50 bg-card border border-border rounded-xl shadow-lg w-80 overflow-hidden">
-          {loading ? (
-            <div className="px-3 py-2 text-xs text-muted-foreground">Buscando...</div>
-          ) : results.length === 0 ? (
-            <div className="px-3 py-2 text-xs text-muted-foreground">Nenhum aeroporto encontrado.</div>
-          ) : (
-            <ul className="max-h-52 overflow-y-auto">
-              {results.map((a) => (
-                <li
-                  key={a.iata}
-                  className="flex items-center gap-2 px-3 py-2 hover:bg-muted cursor-pointer text-sm"
-                  onMouseDown={(e) => { e.preventDefault(); addIata(a.iata); }}
-                >
-                  <span className="font-mono font-bold text-primary w-10 shrink-0">{a.iata}</span>
-                  <span className="truncate text-foreground">{a.name} — {a.city}, {a.country}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
 // ─── Logos ────────────────────────────────────────────────────────────────────
-
-function AirlineLogo({ programa, size = "sm" }: { programa: string; size?: "sm" | "lg" }) {
-  const iata = PROGRAM_IATA[programa];
-  if (!iata) return <span className="text-base">✈️</span>;
-  const cls = size === "lg" ? "w-8 h-8 object-contain" : "w-6 h-6 object-contain";
-  return (
-    <img src={`https://www.gstatic.com/flights/airline_logos/70px/${iata}.png`} alt={iata} className={cls}
-      onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
-  );
-}
 
 function SegmentLogo({ iata }: { iata: string | null }) {
   if (!iata) return <span className="text-base">✈</span>;
@@ -495,7 +210,7 @@ function TripCard({
           <p className="font-bold text-sm text-foreground">{formatMilhas(trip.milhas)}</p>
           {taxasStr && <p className="text-xs text-muted-foreground">+ {taxasStr}</p>}
           {currentRowInfo?.custo_total_brl != null && (
-            <div className="text-sm">{renderTotal(currentRowInfo, cotacoes)}</div>
+            <div className="text-sm">{<TotalBrl info={currentRowInfo} cotacoes={cotacoes} />}</div>
           )}
           {trip.assentos != null && (
             <p className="text-xs text-muted-foreground">T, {trip.assentos} assento{trip.assentos !== 1 ? "s" : ""}</p>
@@ -633,7 +348,7 @@ function TripCard({
                 </div>
                 <div className="flex-shrink-0 text-right">
                   {hasData && rowInfo?.custo_total_brl != null && (
-                    <span className="text-sm">{renderTotal(rowInfo, cotacoes)}</span>
+                    <span className="text-sm">{<TotalBrl info={rowInfo} cotacoes={cotacoes} />}</span>
                   )}
                   {(!hasData || rowInfo?.custo_total_brl == null) && !isPending && (
                     <ExternalLink className="h-3 w-3 text-muted-foreground" />
@@ -738,7 +453,7 @@ function DetailModal({
                       <p className="text-sm text-muted-foreground mt-0.5">+ {formatBRL(info.taxas_brl)} em taxas</p>
                     )}
                     {info.custo_total_brl != null && (
-                      <p className="text-sm mt-0.5">Total: {renderTotal(info, cotacoes)}</p>
+                      <p className="text-sm mt-0.5">Total: {<TotalBrl info={info} cotacoes={cotacoes} />}</p>
                     )}
                     {/* Duffel CPM fields hidden — backend data still available */}
                   </div>
@@ -804,25 +519,11 @@ const CABINE_SHORT: Record<string, string> = {
 
 const RANGE_OPTIONS = [0, 1, 3, 7, 15, 30, 60] as const;
 
-/** AAAA-MM-DD em calendário local (sem converter para UTC). */
-function dataLocalISO(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-
 /**
  * Intervalo [dataBase - range, dataBase + range] em dias civis locais.
  * Datas anteriores a hoje são cortadas; se o intervalo inteiro já passou,
  * devolve null para a tela avisar em vez de buscar outra coisa em silêncio.
  */
-/** "AAAA-MM-DD" que existe de fato no calendário (rejeita 2027-02-31, que Date normalizaria para março). */
-function dataISOValida(v: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
-  const [a, m, d] = v.split("-").map(Number);
-  const dt = new Date(a, m - 1, d);
-  return dt.getFullYear() === a && dt.getMonth() === m - 1 && dt.getDate() === d;
-}
-
 function intervaloDatas(dataBase: string, range: number): { inicio: string; fim: string } | null {
   const [a, m, d] = dataBase.split("-").map(Number);
   const somar = (dias: number) => dataLocalISO(new Date(a, m - 1, d + dias));
@@ -1174,7 +875,7 @@ const Busca = () => {
       <div className="sticky top-24 z-[49] bg-background/95 backdrop-blur-sm border-b border-border shadow-sm">
         <div className="container mx-auto px-4 py-3">
           <div className="flex items-end gap-2 flex-wrap">
-            <IATAChipInput label="Aeroportos de Origem" values={origens} onChange={setOrigens} placeholder="GRU" />
+            <AeroportosInput label="Aeroportos de Origem" values={origens} onChange={setOrigens} placeholder="GRU" />
 
             <button
               type="button"
@@ -1185,7 +886,7 @@ const Busca = () => {
               <ArrowLeftRight className="h-4 w-4" />
             </button>
 
-            <IATAChipInput label="Aeroportos de Destino" values={destinos} onChange={setDestinos} placeholder="MIA" />
+            <AeroportosInput label="Aeroportos de Destino" values={destinos} onChange={setDestinos} placeholder="MIA" />
 
             <div className="space-y-1">
               <label className="text-xs font-medium text-muted-foreground">Data de Partida</label>
@@ -1605,7 +1306,7 @@ const Busca = () => {
                                           </span>
                                         )}
                                         {info.custo_total_brl != null && (
-                                          <div className="text-sm mt-0.5">{renderTotal(info, cotacoes)}</div>
+                                          <div className="text-sm mt-0.5">{<TotalBrl info={info} cotacoes={cotacoes} />}</div>
                                         )}
                                         {/* Duffel CPM fields hidden — backend data still available */}
                                       </div>
