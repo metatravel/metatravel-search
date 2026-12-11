@@ -77,6 +77,9 @@ const Navbar = () => {
           </Link>
           {user ? (
             <>
+              <Link to="/explorar" className="text-primary-foreground/80 hover:text-gold transition-colors text-sm font-medium">
+                Explorar
+              </Link>
               <Link to="/historico" className="text-primary-foreground/80 hover:text-gold transition-colors text-sm font-medium">
                 Minhas Buscas
               </Link>
@@ -96,7 +99,12 @@ const Navbar = () => {
           )}
         </div>
 
-        <button className="md:hidden text-primary-foreground" onClick={() => setOpen(!open)}>
+        <button
+          className="md:hidden text-primary-foreground"
+          onClick={() => setOpen(!open)}
+          aria-label={open ? "Fechar menu" : "Abrir menu"}
+          aria-expanded={open}
+        >
           {open ? <X className="h-6 w-6" /> : <Menu className="h-6 w-6" />}
         </button>
       </div>
@@ -108,6 +116,9 @@ const Navbar = () => {
           </Link>
           {user ? (
             <>
+              <Link to="/explorar" className="block text-primary-foreground/80 hover:text-gold py-2" onClick={() => setOpen(false)}>
+                Explorar
+              </Link>
               <Link to="/historico" className="block text-primary-foreground/80 hover:text-gold py-2" onClick={() => setOpen(false)}>
                 Minhas Buscas
               </Link>

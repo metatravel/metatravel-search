@@ -25,6 +25,16 @@ export async function lerErro(res: Response): Promise<string> {
   return texto || `Erro ${res.status}`;
 }
 
+/** Erro de resposta da API, com o status HTTP para a tela tratar casos como 429. */
+export class ErroApi extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ErroApi";
+    this.status = status;
+  }
+}
+
 async function getAuthHeaders(): Promise<Record<string, string>> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
@@ -308,6 +318,126 @@ export async function buscarPassagens(body: BuscaRequest): Promise<BuscaResponse
     throw err;
   } finally {
     clearTimeout(timeout);
+  }
+}
+
+// ── Explorar destinos ─────────────────────────────────────────────────────────
+
+export interface AeroportoRegiao {
+  iata: string;
+  cidade: string;
+  pais: string;
+}
+
+export interface Regiao {
+  slug: string;
+  nome: string;
+  aeroportos: AeroportoRegiao[];
+}
+
+export interface ExplorarRequest {
+  /** 1 a 3 IATA. */
+  origens: string[];
+  /** Slug da região. Exatamente um entre `regiao` e `destinos`. */
+  regiao?: string;
+  /** 1 a 30 IATA. */
+  destinos?: string[];
+  data_ida: string;
+  /** Fim do período (inclusive), no máximo 121 dias. */
+  data_fim: string;
+  cabine: string;
+  /** Vazio = todos os programas. */
+  programas?: string[];
+}
+
+export interface MelhorPorData {
+  data: string;
+  melhor: Oferta;
+}
+
+export interface DestinoResumo {
+  destino: string;
+  cidade: string | null;
+  pais: string | null;
+  /** Oferta de menor custo_total_brl no período; null se nenhuma tem valor em R$. */
+  melhor: Oferta | null;
+  datas_com_disponibilidade: number;
+  programas: string[];
+  /** Menor oferta de cada data com disponibilidade, ordenado por data. */
+  por_data: MelhorPorData[];
+}
+
+export interface ExplorarResponse {
+  origens: string[];
+  regiao: string | null;
+  destinos_consultados: string[];
+  data_ida: string;
+  data_fim: string;
+  cabine: string;
+  cache_hit: boolean;
+  fontes_consultadas: string[];
+  fontes_com_falha: string[];
+  fontes_truncadas: string[];
+  /** Consultas restantes na cota diária da fonte; null se desconhecido. */
+  cota_restante: number | null;
+  destinos: DestinoResumo[];
+}
+
+let _regioesPromise: Promise<Regiao[]> | null = null;
+
+/** Regiões curadas (público, sem auth). Lista estática: fica em cache na aba; falha libera nova tentativa. */
+export function regioes(): Promise<Regiao[]> {
+  if (!_regioesPromise) {
+    const p = (async () => {
+      const res = await fetch(`${API_BASE}/regioes`);
+      if (!res.ok) throw new ErroApi(await lerErro(res), res.status);
+      return (await res.json()) as Regiao[];
+    })();
+    _regioesPromise = p;
+    p.catch(() => { if (_regioesPromise === p) _regioesPromise = null; });
+  }
+  return _regioesPromise;
+}
+
+/** Tempo máximo de espera do navegador: o backend tem orçamento de 45 s e a função, 60 s. */
+export const EXPLORAR_TIMEOUT_MS = 60_000;
+
+/**
+ * Ranking de destinos pelo menor custo no período. Exige login (Bearer).
+ * `signal` permite cancelar pela tela; o tempo limite de 60 s vira erro legível.
+ * Cancelamento pelo chamador propaga o AbortError original.
+ */
+export async function explorar(body: ExplorarRequest, signal?: AbortSignal): Promise<ExplorarResponse> {
+  const authHeaders = await getAuthHeaders();
+  const controller = new AbortController();
+  let expirou = false;
+  const timeout = setTimeout(() => { expirou = true; controller.abort(); }, EXPLORAR_TIMEOUT_MS);
+  const repassarCancelamento = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", repassarCancelamento, { once: true });
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/explorar`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new ErroApi(await lerErro(res), res.status);
+    }
+    return await res.json();
+  } catch (err: unknown) {
+    // DOMException nem sempre é `instanceof Error` (ex.: jsdom); o nome basta.
+    if ((err as { name?: unknown } | null)?.name === "AbortError" && expirou) {
+      throw new ErroApi("A exploração passou de 60 s sem resposta. Tente um período menor ou menos destinos.", 0);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", repassarCancelamento);
   }
 }
 
