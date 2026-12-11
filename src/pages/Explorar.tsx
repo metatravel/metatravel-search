@@ -20,7 +20,7 @@ import { formatDataBR, formatDataCurta, hojeISO, somarDias } from "@/lib/datas";
 import {
   ESTADO_VEIO_DO_EXPLORAR, MAX_DESTINOS, MAX_DIAS_PERIODO, MAX_ORIGENS,
   correspondeFiltro, diasDoDestino, diasNoPeriodo, estimarConsultas, montarRequest, ordenarDestinos, urlBusca, validarExplorar,
-  SLUG_PROGRAMA, resumoProgramas,
+  SLUG_PROGRAMA, normalizarBusca, resumoProgramas,
   type DestinoRanking, type FormExplorar, type ModoDestino,
 } from "@/lib/explorar";
 import { gravarAbertos, gravarSalvo, lerAbertos, restaurarSalvo, sessaoDaAba } from "@/lib/explorarSalvo";
@@ -344,6 +344,16 @@ const Explorar = () => {
       ? { mensagem: "Escolha ao menos um programa ou marque “Todos”.", tipo: "invalido" as const }
       : null);
   const nomeDoPrograma = (slug: string) => listaProgramas.find((p) => p.slug === slug)?.nome ?? nomePrograma(slug);
+  // Programas escolhidos no formulário diferentes dos usados no resultado na tela: a escolha
+  // só vale ao explorar de novo, então avisamos (antes a tela não dizia nada).
+  const mesmoConjunto = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+  const programasPendentes = estado === "resultado" && !!resultado && !mesmoConjunto(form.programas, programasDoResultado);
+  // Nome de programa digitado no filtro de destino → sugerir o campo Programas.
+  const programaDigitado = (() => {
+    const t = normalizarBusca(filtro);
+    if (t.length < 3) return null;
+    return listaProgramas.find((p) => normalizarBusca(p.nome).includes(t) || normalizarBusca(p.slug).includes(t)) ?? null;
+  })();
   const regiaoForm = listaRegioes?.find((r) => r.slug === form.regiao);
   const nDestinosForm = form.modo === "regiao"
     ? (regiaoForm?.aeroportos.filter((a) => !form.origens.includes(a.iata)).length ?? 0)
@@ -441,6 +451,16 @@ const Explorar = () => {
     executar(montarRequest(form), form);
   };
 
+  /** Atalho: refaz a exploração só com estes programas (vindo do aviso do filtro de texto). */
+  const explorarComProgramas = (slugs: string[]) => {
+    if (estado === "carregando") return;
+    const novo = { ...form, programas: slugs };
+    setSelecaoProgramas(slugs.length ? slugs : null);
+    setForm(novo);
+    if (validarExplorar(novo, hojeISO())) return;
+    executar(montarRequest(novo), novo);
+  };
+
   const cancelar = () => {
     abortRef.current?.abort();
     abortRef.current = null;
@@ -483,12 +503,10 @@ const Explorar = () => {
     () => ranking
       .map((item, i) => ({ ...item, posicao: i + 1 }))
       .filter((item) => {
+        // Só destino: filtrar por programa aqui enganaria (o preço exibido é o melhor de
+        // qualquer programa). Programa se escolhe no campo "Programas", que refaz a consulta.
         const { cidade, pais } = nomeCidade(item.resumo, regiaoResultado);
-        const programas = [...item.resumo.programas, item.oferta?.programa ?? ""].filter(Boolean);
-        return correspondeFiltro(
-          [item.resumo.destino, cidade, pais, ...programas, ...programas.map(nomePrograma)],
-          filtro,
-        );
+        return correspondeFiltro([item.resumo.destino, cidade, pais], filtro);
       }),
     [ranking, filtro, regiaoResultado],
   );
@@ -739,6 +757,19 @@ const Explorar = () => {
 
         {estado === "resultado" && resultado && (
           <>
+            {programasPendentes && (
+              <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-blue-300 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/30 px-3 py-2 text-sm text-blue-900 dark:text-blue-100 mb-3">
+                <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span className="flex-1 min-w-0">
+                  Você mudou os programas para <strong>{form.programas.length ? resumoProgramas(form.programas, nomeDoPrograma) : "todos"}</strong>.
+                  {" "}O ranking abaixo ainda é da consulta anterior.
+                </span>
+                <Button type="button" size="sm" disabled={!!problema} onClick={() => explorarComProgramas(form.programas)}
+                  className="bg-blue-600 hover:bg-blue-700 text-white gap-1.5">
+                  <Compass className="h-3.5 w-3.5" /> Explorar com essa escolha
+                </Button>
+              </div>
+            )}
             {/* Resumo */}
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 mb-3">
               <p className="text-sm text-muted-foreground min-w-0">
@@ -819,7 +850,7 @@ const Explorar = () => {
                       enterKeyHint="search"
                       value={filtro}
                       onChange={(e) => setFiltro(e.target.value)}
-                      placeholder="Filtrar: LAX, Miami, Smiles…"
+                      placeholder="Filtrar destino: LAX, Miami, Itália…"
                       autoComplete="off"
                       className="w-full h-9 rounded-md border border-border bg-background pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     />
@@ -837,14 +868,25 @@ const Explorar = () => {
                   <p className="text-xs text-muted-foreground" aria-live="polite">
                     {filtro.trim()
                       ? `Mostrando ${rankingFiltrado.length} de ${ranking.length} destino${ranking.length !== 1 ? "s" : ""}`
-                      : "Separe por vírgula para ver mais de um (ex.: LAX, MIA). Busca por IATA, cidade, país ou programa."}
+                      : "Separe por vírgula para ver mais de um (ex.: LAX, MIA). Busca por IATA, cidade ou país."}
                   </p>
                 </div>
+                {programaDigitado && (
+                  <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground mb-3">
+                    <span className="flex-1 min-w-0">
+                      “{filtro.trim()}” parece o programa <strong className="text-foreground">{programaDigitado.nome}</strong>.
+                      {" "}Este campo filtra destinos; para ver só os preços desse programa, a consulta precisa ser refeita com ele.
+                    </span>
+                    <Button type="button" size="sm" variant="outline" onClick={() => { setFiltro(""); explorarComProgramas([programaDigitado.slug]); }}>
+                      Explorar só com {programaDigitado.nome}
+                    </Button>
+                  </div>
+                )}
                 {rankingFiltrado.length === 0 ? (
                   <div className="bg-card border border-border rounded-xl p-8 text-center">
                     <p className="text-foreground font-medium">Nenhum destino corresponde a “{filtro.trim()}”</p>
                     <p className="text-muted-foreground text-sm mt-1">
-                      O filtro procura no IATA, na cidade, no país e no programa dos {ranking.length} destinos com disponibilidade.
+                      O filtro procura no IATA, na cidade e no país dos {ranking.length} destinos com disponibilidade.
                     </p>
                     <Button variant="outline" className="mt-4" onClick={() => setFiltro("")}>Limpar filtro</Button>
                   </div>

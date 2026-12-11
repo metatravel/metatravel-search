@@ -26,7 +26,8 @@ logger = logging.getLogger(__name__)
 
 BCB_BASE = "https://olinda.bcb.gov.br/olinda/servico/PTAX/versao/v1/odata"
 AWESOME_URL = "https://economia.awesomeapi.com.br/json/last/{pares}"
-FRANKFURTER_URL = "https://api.frankfurter.app/latest"
+# Frankfurter mudou de domínio (301 de api.frankfurter.app → api.frankfurter.dev/v1, visto em 2026-12-11)
+FRANKFURTER_URL = "https://api.frankfurter.dev/v1/latest"
 TURISMO_SPREAD = 1.04
 CACHE_KEY = "cotacoes:frontend:v2"
 CACHE_TTL = 3600

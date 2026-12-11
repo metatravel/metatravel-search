@@ -12,9 +12,11 @@ export interface OpcaoPrograma {
 /**
  * Seletor de programas (multi-seleção) no visual do filtro "Programas" do /busca.
  *
- * `selecao`: null = todos (todas as caixas marcadas); [] = nenhum marcado (quem usa pede ao
- * menos um); lista = só esses. "Todos" volta para null; "Limpar" desmarca tudo para escolher
- * poucos. Marcar todos de novo também volta para null.
+ * `selecao`: null = todos os programas; lista = só esses.
+ * "Todos os programas" é uma opção própria no topo; as caixas dos programas começam
+ * desmarcadas. Clicar num programa com "Todos" ativo passa a ser "só esse programa"
+ * (antes, com todas as caixas marcadas, o clique DESmarcava e virava "todos menos esse").
+ * Desmarcar o último programa volta para "Todos".
  *
  * Teclado: Enter/Espaço abre; o foco entra no painel; Tab percorre ações e caixas, ↑/↓ andam
  * entre as caixas, Espaço marca; Esc fecha e devolve o foco ao botão. Sair do painel com Tab
@@ -43,7 +45,7 @@ export function ProgramasSelect({
   const nomes = new Map(opcoes.map((o) => [o.slug, o.nome]));
   const nome = (slug: string) => nomes.get(slug) ?? slug;
   const todos = opcoes.map((o) => o.slug);
-  const marcado = (slug: string) => selecao === null || selecao.includes(slug);
+  const marcado = (slug: string) => selecao !== null && selecao.includes(slug);
   const filtrando = selecao !== null;
 
   const fechar = (devolverFoco: boolean) => {
@@ -68,10 +70,10 @@ export function ProgramasSelect({
   }, [aberto]);
 
   const alternar = (slug: string) => {
-    const base = selecao ?? todos;
+    const base = selecao ?? [];
     const proxima = base.includes(slug) ? base.filter((s) => s !== slug) : [...base, slug];
     const tudo = todos.length > 0 && todos.every((s) => proxima.includes(s));
-    onChange(tudo ? null : proxima);
+    onChange(proxima.length === 0 || tudo ? null : proxima);
   };
 
   const aoTeclarNoPainel = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -137,16 +139,9 @@ export function ProgramasSelect({
           onKeyDown={aoTeclarNoPainel}
           className="absolute top-full mt-1 left-0 right-0 sm:right-auto lg:left-auto lg:right-0 z-50 bg-card border border-border rounded-xl shadow-lg p-3 sm:w-72 max-w-[calc(100vw-2rem)]"
         >
-          <div className="flex items-center justify-between gap-2 mb-2">
+          <div className="mb-2">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Programas</span>
-            <div className="flex items-center gap-3">
-              <button type="button" onClick={() => onChange(null)} className="text-xs text-blue-600 hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded">
-                Todos
-              </button>
-              <button type="button" onClick={() => onChange([])} className="text-xs text-blue-600 hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded">
-                Limpar
-              </button>
-            </div>
+            <p className="text-[11px] text-muted-foreground mt-0.5">Marque um ou mais. A escolha vale ao clicar em Explorar.</p>
           </div>
 
           {erro && !opcoes.length ? (
@@ -156,6 +151,16 @@ export function ProgramasSelect({
             </p>
           ) : (
             <div role="group" aria-labelledby={rotuloId} className="max-h-64 overflow-y-auto -mx-1 px-1 space-y-0.5">
+              <label className="flex items-center gap-2 px-1 py-1 rounded cursor-pointer text-sm font-medium hover:bg-muted focus-within:bg-muted border-b border-border/60 mb-1 pb-1.5">
+                <input
+                  type="checkbox"
+                  className="rounded accent-primary"
+                  checked={selecao === null}
+                  onChange={() => onChange(null)}
+                />
+                <span className="w-6 h-6 shrink-0" aria-hidden="true" />
+                <span>Todos os programas</span>
+              </label>
               {opcoes.map((o) => (
                 <label key={o.slug} className="flex items-center gap-2 px-1 py-1 rounded cursor-pointer text-sm hover:bg-muted focus-within:bg-muted">
                   <input
@@ -173,9 +178,6 @@ export function ProgramasSelect({
             </div>
           )}
 
-          {selecao !== null && selecao.length === 0 && (
-            <p className="mt-2 text-xs text-muted-foreground" role="status">Marque ao menos um programa ou use “Todos”.</p>
-          )}
         </div>
       )}
     </div>
