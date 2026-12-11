@@ -799,7 +799,7 @@ def _parse_avail_item(item: dict, cabine: str, origem: str, destino: str, progra
         "taxas_moeda": taxas_moeda,
         "taxas_informadas": _taxas_informadas(programa, taxas_valor),
         "direto": direto,
-        "assentos": int(assentos_raw) if assentos_raw is not None else None,
+        "assentos": _assentos_conhecidos(assentos_raw),
         "airlines": [a.strip() for a in airlines_raw.split(",") if a.strip()],
         "distancia_milhas": int(dist_raw) if dist_raw is not None else None,
         "link_reserva": item.get("URL") or _build_link_str(
@@ -819,6 +819,16 @@ def _trip_da_cabine(flight: dict, cabin_en: str) -> bool:
     if not cab or not isinstance(cab, str):
         return True
     return cab.strip().lower() == cabin_en
+
+
+def _assentos_conhecidos(valor: object) -> Optional[int]:
+    """
+    Assentos restantes, ou None quando a fonte não informa. Vários programas (American,
+    Emirates, Aeroplan, Qantas, Aeromexico) não reportam a quantidade e vêm com 0 mesmo
+    havendo voo; mostrar "0 assentos" faria o cotador achar que não há lugar.
+    """
+    n = _int_ou(valor, None)
+    return n if n is not None and n > 0 else None
 
 
 def _int_ou(valor: object, padrao: Optional[int]) -> Optional[int]:
@@ -916,7 +926,10 @@ def _parse_trip_detail(
     taxas_centavos = _int_ou(flight.get("TotalTaxes"), None)
     taxas_valor = taxas_centavos / 100 if taxas_centavos is not None else avail["taxas_valor"]
     taxas_moeda = flight.get("TaxesCurrency") or avail["taxas_moeda"]
-    assentos = _int_ou(flight.get("RemainingSeats"), avail["assentos"])
+    # Campo ausente no voo: usa o da disponibilidade (como milhas e taxa). Presente com 0:
+    # a fonte não informa a contagem, então fica sem número.
+    assentos_voo = flight.get("RemainingSeats")
+    assentos = _assentos_conhecidos(assentos_voo) if assentos_voo is not None else avail["assentos"]
 
     # Duração total = soma dos segmentos + layovers
     total_dur = avail.get("duracao_minutos") or flight.get("TotalDuration")

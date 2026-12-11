@@ -226,7 +226,7 @@ function TripCard({
           {valorVoo?.custo_total_brl != null && (
             <div className="text-sm"><TotalBrl info={valorVoo} cotacoes={cotacoes} /></div>
           )}
-          {trip.assentos != null && (
+          {trip.assentos != null && trip.assentos > 0 && (
             <p className="text-xs text-muted-foreground">{trip.assentos} assento{trip.assentos !== 1 ? "s" : ""}</p>
           )}
           <span className={`inline-block text-xs font-semibold px-2 py-0.5 rounded text-white ${isDireto ? "bg-green-600" : "bg-blue-500"}`}>
@@ -300,7 +300,7 @@ function TripCard({
                   <span className="font-medium">{trip.distancia_milhas.toLocaleString("en-US")} milhas</span>
                 </div>
               )}
-              {trip.assentos != null && (
+              {trip.assentos != null && trip.assentos > 0 && (
                 <div className="flex items-center gap-2">
                   <span className="text-muted-foreground w-24">Assentos</span>
                   <span className="font-medium">{trip.assentos}</span>

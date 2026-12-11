@@ -62,8 +62,8 @@ export function formatDiaMes(iso: string): string {
   return `${d}/${m}`;
 }
 
-/** "02/03/2027" */
+/** "02/03/2027" sem passar por UTC (new Date("2027-03-02") vira 01/03 no Brasil). Aceita data com hora. */
 export function formatDataBR(iso: string): string {
-  const [a, m, d] = iso.split("-");
+  const [a, m, d] = iso.slice(0, 10).split("-");
   return `${d}/${m}/${a}`;
 }

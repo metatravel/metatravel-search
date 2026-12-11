@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { mensagemErro, minhasBuscas, type BuscaLogItem as BuscaLog } from "@/lib/api";
 import { toast } from "sonner";
+import { formatDataBR } from "@/lib/datas";
 import { RefreshCw, History } from "lucide-react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -71,8 +72,8 @@ const Historico = () => {
                       {b.origem} → {b.destino}
                     </p>
                     <p className="text-sm text-muted-foreground">
-                      {new Date(b.data_ida).toLocaleDateString("pt-BR")}
-                      {b.data_volta && ` — ${new Date(b.data_volta).toLocaleDateString("pt-BR")}`}
+                      {formatDataBR(b.data_ida)}
+                      {b.data_volta && ` — ${formatDataBR(b.data_volta)}`}
                       {" · "}
                       {cabineLabel[b.cabine] ?? b.cabine}
                     </p>

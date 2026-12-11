@@ -319,3 +319,17 @@ def test_link_generico_de_emirates_e_finnair_ganha_a_rota():
 
 def test_link_sem_data_nao_quebra():
     assert seats_aero._build_link_data("united", "GRU", "ORD", None) is None
+
+
+def test_zero_assentos_vira_nao_informado(cache, monkeypatch):
+    """American/Emirates/Aeroplan vêm com RemainingSeats 0 mesmo com voo: não é 'sem lugar'."""
+    _mock(monkeypatch, {"data": [_trip("z", 18000, 3619, [_seg("AA950", "23:00", "19:17")], assentos=0)]})
+    [t] = _detalhar()
+    assert t.assentos is None
+
+
+def test_assentos_da_disponibilidade_ignora_zero():
+    assert seats_aero._assentos_conhecidos(0) is None
+    assert seats_aero._assentos_conhecidos("0") is None
+    assert seats_aero._assentos_conhecidos(None) is None
+    assert seats_aero._assentos_conhecidos("7") == 7
