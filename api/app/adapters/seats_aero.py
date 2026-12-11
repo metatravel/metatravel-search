@@ -92,7 +92,11 @@ _BOOKING_LINKS: dict[str, str] = {
     "delta":         "https://www.delta.com/flight-search/book-a-flight",
     "united":        "https://www.united.com/ual/en/us/flight-search/book-a-flight/results/rev?f={o}&t={d}&d={dt}&tt=1&sc=7&px=1&taxer=1",
     "virgin_atlantic":"https://www.virginatlantic.com/flights/search",
-    "smiles":        "https://www.smiles.com.br/compra/passagem/resultado?originAirportCode={o}&destinationAirportCode={d}&departureDate={dt}&adults=1&tripType=2",
+    # Formato novo da Smiles (o antigo /compra/passagem/resultado cai em "página não existe").
+    # Igual ao link que o próprio seats.aero devolve em /trips (verificado em 2026-12-11):
+    # departureDate em milissegundos (meio-dia UTC da data) e searchType=congenere,
+    # que traz GOL e parceiras.
+    "smiles":        "https://www.smiles.com.br/mfe/emissao-passagem/?adults=1&cabin=ALL&children=0&departureDate={ms}&infants=0&isElegible=false&isFlexibleDateChecked=false&returnDate=&searchType=congenere&segments=1&tripType=2&originAirport={o}&originCity=&originCountry=&originAirportIsAny=false&destinationAirport={d}&destinCity=&destinCountry=&destinAirportIsAny=false&novo-resultado-voos=true",
     "azul":          "https://www.voeazul.com.br/tudo-azul/compra-com-pontos",
     "latam_pass":    "https://www.latamairlines.com/br/pt/latam-pass/usar-pontos",
     "livelo":        "https://www.livelo.com.br/",
@@ -103,7 +107,8 @@ def _build_link_data(slug: str, origem: str, destino: str, data_ida: date) -> st
     template = _BOOKING_LINKS.get(slug)
     if not template:
         return None
-    return template.format(o=origem, d=destino, dt=data_ida.isoformat())
+    meio_dia_utc = datetime(data_ida.year, data_ida.month, data_ida.day, 12, tzinfo=timezone.utc)
+    return template.format(o=origem, d=destino, dt=data_ida.isoformat(), ms=int(meio_dia_utc.timestamp() * 1000))
 
 
 # Paginação do Cached Search (docs: "Pagination"): `cursor` vem na primeira

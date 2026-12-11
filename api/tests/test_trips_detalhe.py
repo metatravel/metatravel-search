@@ -181,3 +181,17 @@ def test_livelo_no_detalhe_de_voos(cache, monkeypatch):
     monkeypatch.setattr(httpx.AsyncClient, "get", _get)
     [t] = asyncio.run(seats_aero.SeatsAeroAdapter().detalhar_voos("GRU", "MCO", "2027-02-01", "economica", "livelo"))
     assert t.milhas == 68400 and t.taxas_informadas is False
+
+
+def test_link_da_smiles_no_formato_novo_igual_ao_do_seats_aero():
+    from datetime import date
+    from urllib.parse import parse_qs, urlparse
+    link = seats_aero._build_link_data("smiles", "GRU", "MCO", date(2027, 2, 1))
+    u = urlparse(link)
+    q = parse_qs(u.query, keep_blank_values=True)
+    assert u.netloc == "www.smiles.com.br" and u.path == "/mfe/emissao-passagem/"
+    # Mesmo valor que o seats.aero mandou para GRU→MCO 2027-02-01 (meio-dia UTC em ms)
+    assert q["departureDate"] == ["1801483200000"]
+    assert q["originAirport"] == ["GRU"] and q["destinationAirport"] == ["MCO"]
+    assert q["searchType"] == ["congenere"] and q["tripType"] == ["2"] and q["adults"] == ["1"]
+    assert "/compra/passagem/resultado" not in link
