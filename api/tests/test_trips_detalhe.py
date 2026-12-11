@@ -278,11 +278,41 @@ def test_modelos_de_link_iguais_aos_do_seats_aero():
     assert set(seats_aero.SOURCE_SLUG_MAP.values()) <= set(seats_aero._BOOKING_LINKS)
 
 
-def test_links_genericos_sem_paginas_404():
-    """Singapore, TAP e Azul apontam para páginas que abrem (as antigas davam 404)."""
+def test_links_genericos_nao_usam_mais_as_urls_404():
+    """Singapore, TAP e Azul trocaram as URLs que davam 404 (abertas no navegador em 2026-12-11)."""
     L = seats_aero._BOOKING_LINKS
     assert L["singapore"] == "https://www.singaporeair.com/en_UK/br/home/"
     assert L["tap"] == "https://www.flytap.com/pt_br/passagens-milhas"
     assert L["azul"] == "https://www.voeazul.com.br/br/pt/home"
     for antigo in ("plan-travel/book-a-flight", "miles-points/use-miles", "tudo-azul/compra-com-pontos"):
         assert not any(antigo in v for v in L.values())
+
+
+def test_link_generico_nao_confunde_dominio_com_rota():
+    """ATL em virginatlantic.com ou LIS em 'english' não contam como rota."""
+    f = seats_aero._link_com_rota
+    vs = "https://www.virginatlantic.com/flights/search/advanced?lang=english"
+    novo = f(vs, "ATL", "LIS", "2027-02-01", "economica")
+    assert novo != vs and "origin=ATL" in novo and "destination=LIS" in novo
+    # link que já leva a rota continua o mesmo
+    com_rota = "https://www.united.com/en/us/fsr/choose-flights?f=GRU&t=ORD&d=2027-02-01"
+    assert f(com_rota, "GRU", "ORD", "2027-02-01", "economica") == com_rota
+
+
+def test_link_generico_de_emirates_e_finnair_ganha_a_rota():
+    """Os modelos de Emirates e Finnair levam a rota codificada (base64 / JSON)."""
+    import base64
+    import json
+    from urllib.parse import parse_qs, unquote, urlparse
+    f = seats_aero._link_com_rota
+    ek = f("https://www.emirates.com/br/english/book/", "GIG", "DXB", "2027-02-01", "economica")
+    req = json.loads(base64.b64decode(parse_qs(urlparse(ek).query)["searchRequest"][0]))
+    assert req["segments"][0]["departure"] == "GIG" and req["segments"][0]["arrival"] == "DXB"
+    ay = f("https://www.finnair.com/en", "GRU", "HEL", "2027-02-01", "economica")
+    assert '"origin":"GRU"' in unquote(ay) and '"destination":"HEL"' in unquote(ay)
+    # e o link do seats.aero que já tem a rota (codificada) não é trocado por outro diferente
+    assert f(ek, "GIG", "DXB", "2027-02-01", "economica") == ek
+
+
+def test_link_sem_data_nao_quebra():
+    assert seats_aero._build_link_data("united", "GRU", "ORD", None) is None

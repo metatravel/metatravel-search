@@ -3,6 +3,7 @@ Adapter para a Partner API do seats.aero (Cached Search).
 Docs: https://developers.seats.aero/reference/cached-search
 """
 import asyncio
+import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
@@ -185,9 +186,9 @@ def _campos_link(origem: str, destino: str, data_ida: date, cabine: object) -> d
     return campos
 
 
-def _build_link_data(slug: str, origem: str, destino: str, data_ida: date, cabine: object = "economica") -> str | None:
+def _build_link_data(slug: str, origem: str, destino: str, data_ida: date | None, cabine: object = "economica") -> str | None:
     template = _BOOKING_LINKS.get(slug)
-    if not template:
+    if not template or data_ida is None:
         return None
     return template.format(**_campos_link(origem, destino, data_ida, cabine))
 
@@ -220,6 +221,11 @@ _DOMINIO_SLUG: dict[str, str] = {
 }
 
 
+# Código IATA isolado (não colado a outras letras) e campos que levam a rota nos modelos.
+_CODIGO_IATA = re.compile(r"(?<![A-Z])[A-Z]{3}(?![A-Z])")
+_CAMPOS_DE_ROTA = ("{o}", "{emirates_req}", "{finnair_json}")
+
+
 def _link_com_rota(link: str, origem: str, destino: str, data: str, cabine: object) -> str:
     """
     Mantém o link do seats.aero quando ele já leva a rota (origem e destino no endereço).
@@ -228,13 +234,16 @@ def _link_com_rota(link: str, origem: str, destino: str, data: str, cabine: obje
     """
     if not link:
         return link
-    alto = link.upper()
-    if origem.upper() in alto and destino.upper() in alto:
+    from urllib.parse import unquote, urlparse
+    partes = urlparse(link)
+    # Só caminho, parâmetros e fragmento contam, e só códigos de 3 letras isolados:
+    # assim "ATL" em virginatlantic.com ou "LIS" em "english" não passam por rota.
+    codigos = set(_CODIGO_IATA.findall(unquote(f"{partes.path}?{partes.query}#{partes.fragment}").upper()))
+    if origem.upper() in codigos and destino.upper() in codigos:
         return link
-    from urllib.parse import urlparse
-    host = (urlparse(link).hostname or "").lower()
+    host = (partes.hostname or "").lower()
     slug = next((s for dom, s in _DOMINIO_SLUG.items() if host == dom or host.endswith("." + dom)), None)
-    if not slug or "{o}" not in _BOOKING_LINKS.get(slug, ""):
+    if not slug or not any(c in _BOOKING_LINKS.get(slug, "") for c in _CAMPOS_DE_ROTA):
         return link
     try:
         return _build_link_data(slug, origem, destino, date.fromisoformat(data), cabine) or link
