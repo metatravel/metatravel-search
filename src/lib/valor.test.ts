@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Cotacoes } from "@/lib/cotacoes";
-import { compararOpcoes, computeTotalBrl, detalharTotal, formatBRL } from "@/lib/valor";
+import { compararOpcoes, computeTotalBrl, descricaoTotal, detalharTotal, formatBRL } from "@/lib/valor";
 
 const cotacoes: Cotacoes = { USD: 5.5, EUR: 6, GBP: 7, CAD: 4, atualizado_em: new Date() };
 
@@ -25,11 +25,6 @@ describe("computeTotalBrl", () => {
     expect(computeTotalBrl(info, null)).toBe(2000);
     expect(detalharTotal(info, null).isAproximado).toBe(false);
   });
-
-  it("aceita Decimal serializado como texto pela API", () => {
-    const info = { custo_total_brl: "1234.50", taxas_brl: "100.00", taxas_valor: "100.00", taxas_moeda: "BRL" } as unknown as Parameters<typeof computeTotalBrl>[0];
-    expect(computeTotalBrl(info, cotacoes)).toBeCloseTo(1234.5);
-  });
 });
 
 describe("compararOpcoes", () => {
@@ -48,5 +43,16 @@ describe("formatBRL", () => {
   it("mantém o formato da tabela", () => {
     expect(formatBRL(3245.9)).toBe("R$ 3245,90");
     expect(formatBRL(null)).toBe("—");
+  });
+});
+
+describe("descricaoTotal", () => {
+  it("traz total e decomposição para o nome acessível", () => {
+    const info = { custo_total_brl: 2000, taxas_brl: 250, taxas_valor: 50, taxas_moeda: "USD" };
+    expect(descricaoTotal(info, cotacoes)).toBe(
+      "R$ 2025,00, aproximado. Passagem R$ 1750,00 + taxa USD 50,00 (R$ 275,00 pelo câmbio turismo)",
+    );
+    expect(descricaoTotal({ custo_total_brl: 1800, taxas_brl: 300, taxas_valor: 300, taxas_moeda: "BRL" }, cotacoes))
+      .toBe("R$ 1800,00. Passagem R$ 1500,00 + taxa R$ 300,00");
   });
 });

@@ -51,6 +51,10 @@ export interface Programa {
   ativo: boolean;
 }
 
+/**
+ * Oferta já normalizada: os campos Decimal do backend (que o Pydantic serializa como texto,
+ * ex. "1364.45") chegam aqui como number, ou null quando o backend manda null.
+ */
 export interface Oferta {
   origem: string;
   destino: string;
@@ -81,6 +85,27 @@ export interface Oferta {
   economia_brl: number | null;
   economia_percentual: number | null;
   qualidade_resgate: string | null;
+}
+
+/** Campos Decimal da Oferta no backend (`app/schemas/oferta.py`). */
+const CAMPOS_DECIMAIS = [
+  "taxas_valor", "taxas_brl", "cotacao_milheiro_brl", "custo_total_brl", "preco_cash_brl",
+  "valor_milha_brl", "valor_milheiro_brl", "economia_brl", "economia_percentual",
+] as const;
+
+/** "1364.45" → 1364.45; null/""/inválido → null. */
+export function paraNumero(v: unknown): number | null {
+  if (v == null || v === "") return null;
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Converte os Decimal que chegam como texto. `taxas_valor` não é opcional no backend: ausente vira 0. */
+export function normalizarOferta(bruta: unknown): Oferta {
+  const o = { ...(bruta as Record<string, unknown>) };
+  for (const campo of CAMPOS_DECIMAIS) o[campo] = paraNumero(o[campo]);
+  if (o.taxas_valor == null) o.taxas_valor = 0;
+  return o as unknown as Oferta;
 }
 
 export interface BuscaResponse {
@@ -127,9 +152,9 @@ export interface Aeroporto {
 }
 
 /** Autocomplete de aeroportos por IATA, cidade ou nome. Falha vira lista vazia (o campo aceita IATA digitado). */
-export async function buscarAeroportos(q: string): Promise<Aeroporto[]> {
+export async function buscarAeroportos(q: string, signal?: AbortSignal): Promise<Aeroporto[]> {
   if (!q.trim()) return [];
-  const res = await fetch(`${API_BASE}/airports?q=${encodeURIComponent(q)}`);
+  const res = await fetch(`${API_BASE}/airports?q=${encodeURIComponent(q)}`, { signal });
   if (!res.ok) return [];
   return res.json();
 }
@@ -310,7 +335,8 @@ export async function buscarPassagens(body: BuscaRequest): Promise<BuscaResponse
       throw new Error(await lerErro(res));
     }
 
-    return res.json();
+    const dados = (await res.json()) as BuscaResponse;
+    return { ...dados, ofertas: (dados.ofertas ?? []).map(normalizarOferta) };
   } catch (err: unknown) {
     if (err instanceof Error && err.name === "AbortError") {
       throw new Error("A busca demorou demais. Tente novamente.");
@@ -404,11 +430,32 @@ export const EXPLORAR_TIMEOUT_MS = 60_000;
 
 /**
  * Ranking de destinos pelo menor custo no período. Exige login (Bearer).
- * `signal` permite cancelar pela tela; o tempo limite de 60 s vira erro legível.
+ * `signal` permite cancelar pela tela; o tempo limite de 60 s (que já inclui obter a sessão)
+ * vira erro legível.
  * Cancelamento pelo chamador propaga o AbortError original.
  */
+/** Rejeita com AbortError assim que o sinal for abortado, mesmo que `p` ainda não tenha terminado. */
+function comAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new DOMException("Aborted", "AbortError"));
+  return new Promise<T>((resolve, reject) => {
+    const aoAbortar = () => reject(new DOMException("Aborted", "AbortError"));
+    signal.addEventListener("abort", aoAbortar, { once: true });
+    p.then(resolve, reject).finally(() => signal.removeEventListener("abort", aoAbortar));
+  });
+}
+
+function normalizarExplorar(dados: ExplorarResponse): ExplorarResponse {
+  return {
+    ...dados,
+    destinos: (dados.destinos ?? []).map((d) => ({
+      ...d,
+      melhor: d.melhor ? normalizarOferta(d.melhor) : null,
+      por_data: (d.por_data ?? []).map((p) => ({ ...p, melhor: normalizarOferta(p.melhor) })),
+    })),
+  };
+}
+
 export async function explorar(body: ExplorarRequest, signal?: AbortSignal): Promise<ExplorarResponse> {
-  const authHeaders = await getAuthHeaders();
   const controller = new AbortController();
   let expirou = false;
   const timeout = setTimeout(() => { expirou = true; controller.abort(); }, EXPLORAR_TIMEOUT_MS);
@@ -419,6 +466,8 @@ export async function explorar(body: ExplorarRequest, signal?: AbortSignal): Pro
   }
 
   try {
+    // A sessão (que pode renovar o token pela rede) entra no mesmo prazo e no mesmo cancelamento.
+    const authHeaders = await comAbort(getAuthHeaders(), controller.signal);
     const res = await fetch(`${API_BASE}/explorar`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...authHeaders },
@@ -428,7 +477,7 @@ export async function explorar(body: ExplorarRequest, signal?: AbortSignal): Pro
     if (!res.ok) {
       throw new ErroApi(await lerErro(res), res.status);
     }
-    return await res.json();
+    return normalizarExplorar(await res.json());
   } catch (err: unknown) {
     // DOMException nem sempre é `instanceof Error` (ex.: jsdom); o nome basta.
     if ((err as { name?: unknown } | null)?.name === "AbortError" && expirou) {

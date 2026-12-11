@@ -211,7 +211,7 @@ function TripCard({
           <p className="font-bold text-sm text-foreground">{formatMilhas(trip.milhas)}</p>
           {taxasStr && <p className="text-xs text-muted-foreground">+ {taxasStr}</p>}
           {currentRowInfo?.custo_total_brl != null && (
-            <div className="text-sm">{<TotalBrl info={currentRowInfo} cotacoes={cotacoes} />}</div>
+            <div className="text-sm"><TotalBrl info={currentRowInfo} cotacoes={cotacoes} /></div>
           )}
           {trip.assentos != null && (
             <p className="text-xs text-muted-foreground">T, {trip.assentos} assento{trip.assentos !== 1 ? "s" : ""}</p>
@@ -349,7 +349,7 @@ function TripCard({
                 </div>
                 <div className="flex-shrink-0 text-right">
                   {hasData && rowInfo?.custo_total_brl != null && (
-                    <span className="text-sm">{<TotalBrl info={rowInfo} cotacoes={cotacoes} />}</span>
+                    <span className="text-sm"><TotalBrl info={rowInfo} cotacoes={cotacoes} interativo={false} /></span>
                   )}
                   {(!hasData || rowInfo?.custo_total_brl == null) && !isPending && (
                     <ExternalLink className="h-3 w-3 text-muted-foreground" />
@@ -458,7 +458,7 @@ function DetailModal({
                       <p className="text-sm text-muted-foreground mt-0.5">+ {formatBRL(info.taxas_brl)} em taxas</p>
                     )}
                     {info.custo_total_brl != null && (
-                      <p className="text-sm mt-0.5">Total: {<TotalBrl info={info} cotacoes={cotacoes} />}</p>
+                      <p className="text-sm mt-0.5">Total: <TotalBrl info={info} cotacoes={cotacoes} /></p>
                     )}
                     {/* Duffel CPM fields hidden — backend data still available */}
                   </div>
@@ -1155,13 +1155,15 @@ const Busca = () => {
                 >
                   <div className="space-y-3 w-56">
                     <div className="flex justify-between text-xs text-muted-foreground">
-                      <span>Máximo de pontos</span>
+                      <label htmlFor="filtro-max-pontos">Máximo de pontos</label>
                       <span className="font-semibold text-foreground">
                         {filterMaxPontos > 0 ? formatMilhas(filterMaxPontos) : "Sem limite"}
                       </span>
                     </div>
                     <input
+                      id="filtro-max-pontos"
                       type="range"
+                      aria-valuetext={filterMaxPontos > 0 ? `até ${formatMilhas(filterMaxPontos)}` : "sem limite"}
                       min={0}
                       max={maxPontosData}
                       step={Math.max(1000, Math.floor(maxPontosData / 100))}
@@ -1240,7 +1242,18 @@ const Busca = () => {
               </div>
             </div>
 
-            {filtered.length === 0 ? (
+            {visao === "melhor_preco" && rows.length > 0 ? (
+              // Mesmo com os filtros zerando tudo, o calendário mostra as datas como "fora dos filtros".
+              <MelhorPreco
+                resultado={resultado}
+                todas={rows}
+                filtradas={filtered}
+                maxPontos={filterMaxPontos}
+                cotacoes={cotacoes}
+                onSelecionar={abrirDetalhe}
+                onLimparFiltros={() => { setFilterProgramas([]); setFilterMaxPontos(0); setFilterDias([]); setTableSearch(""); setPage(1); }}
+              />
+            ) : filtered.length === 0 ? (
               <div className="bg-card border border-border rounded-xl p-12 text-center">
                 <SearchX className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
                 <p className="text-foreground font-medium">Nenhuma oferta encontrada</p>
@@ -1254,18 +1267,10 @@ const Busca = () => {
                   </button>
                 )}
               </div>
-            ) : visao === "melhor_preco" ? (
-              <MelhorPreco
-                resultado={resultado}
-                todas={rows}
-                filtradas={filtered}
-                maxPontos={filterMaxPontos}
-                cotacoes={cotacoes}
-                onSelecionar={abrirDetalhe}
-              />
             ) : (
               <>
-                <div className="overflow-x-auto">
+                {/* relative: conteúdo sr-only (posição absoluta) fica dentro da rolagem, sem alargar a página */}
+                <div className="relative overflow-x-auto">
                   <div className="bg-card border border-border rounded-xl overflow-hidden">
                     <table className="w-full text-sm">
                       <thead>
@@ -1282,18 +1287,23 @@ const Busca = () => {
                           ).map(({ col, label, align }) => (
                             <th
                               key={col}
-                              onClick={() => handleSort(col)}
-                              className={`px-4 py-3 font-semibold text-foreground cursor-pointer select-none hover:bg-muted/80 transition-colors ${align === "center" ? "text-center px-3" : "text-left"}`}
+                              scope="col"
+                              aria-sort={sortCol === col ? (sortDir === "asc" ? "ascending" : "descending") : undefined}
+                              className={`p-0 font-semibold text-foreground ${align === "center" ? "text-center" : "text-left"}`}
                             >
-                              <span className="inline-flex items-center gap-1">
+                              <button
+                                type="button"
+                                onClick={() => handleSort(col)}
+                                className={`w-full inline-flex items-center gap-1 py-3 select-none hover:bg-muted/80 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring ${align === "center" ? "justify-center px-3" : "px-4"}`}
+                              >
                                 {label}
-                                <span className="text-muted-foreground/60 text-[10px]">
+                                <span aria-hidden="true" className="text-muted-foreground/60 text-[10px]">
                                   {sortCol === col ? (sortDir === "asc" ? "▲" : "▼") : "⇅"}
                                 </span>
-                              </span>
+                              </button>
                             </th>
                           ))}
-                          <th className="px-3 py-3" />
+                          <th className="px-3 py-3"><span className="sr-only">Detalhes</span></th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1345,7 +1355,7 @@ const Busca = () => {
                                           </span>
                                         )}
                                         {info.custo_total_brl != null && (
-                                          <div className="text-sm mt-0.5">{<TotalBrl info={info} cotacoes={cotacoes} />}</div>
+                                          <div className="text-sm mt-0.5"><TotalBrl info={info} cotacoes={cotacoes} /></div>
                                         )}
                                         {/* Duffel CPM fields hidden — backend data still available */}
                                       </div>

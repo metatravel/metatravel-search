@@ -21,33 +21,14 @@ import {
   diasDoDestino, diasNoPeriodo, estimarConsultas, montarRequest, ordenarDestinos, urlBusca, validarExplorar,
   type DestinoRanking, type FormExplorar, type ModoDestino,
 } from "@/lib/explorar";
+import { gravarSalvo, restaurarSalvo, sessaoDaAba } from "@/lib/explorarSalvo";
 import { formatRelativeTime, vistoHa } from "@/lib/formato";
 import { CABINES_ORDER, nomePrograma, rotuloCabine } from "@/lib/programas";
 import { cn } from "@/lib/utils";
 
 // ─── Persistência leve (por aba) ─────────────────────────────────────────────
-// Ao clicar numa data o cotador vai para /busca; ao voltar, o ranking (que levou até 45 s) continua na tela.
-
-const SS_KEY = "mt_explorar_ultimo";
-const VALIDADE_SALVO_MS = 60 * 60 * 1000;
-
-type Salvo = { form: FormExplorar; resultado: ExplorarResponse | null; salvoEm: number };
-
-function lerSalvo(): Salvo | null {
-  try {
-    const raw = sessionStorage.getItem(SS_KEY);
-    if (!raw) return null;
-    const s = JSON.parse(raw) as Salvo;
-    if (!s?.form || Date.now() - s.salvoEm > VALIDADE_SALVO_MS) return null;
-    return s;
-  } catch {
-    return null;
-  }
-}
-
-function gravarSalvo(s: Salvo) {
-  try { sessionStorage.setItem(SS_KEY, JSON.stringify(s)); } catch { /* sem storage: segue sem lembrar */ }
-}
+// Ao clicar numa data o cotador vai para /busca; ao voltar, o ranking (que levou até 45 s) continua
+// na tela. A leitura valida versão, idade e formato (ver lib/explorarSalvo) e descarta o que não serve.
 
 const FORM_VAZIO: FormExplorar = {
   origens: [], modo: "regiao", regiao: "", destinos: [], dataInicio: "", dataFim: "", cabine: "economica",
@@ -69,8 +50,8 @@ function BadgeMilhas({ oferta }: { oferta: Oferta }) {
   );
 }
 
-function ValorTotal({ item, cotacoes }: { item: DestinoRanking; cotacoes: Cotacoes | null }) {
-  if (item.oferta && item.total != null) return <TotalBrl info={item.oferta} cotacoes={cotacoes} />;
+function ValorTotal({ item, cotacoes, interativo = true }: { item: DestinoRanking; cotacoes: Cotacoes | null; interativo?: boolean }) {
+  if (item.oferta && item.total != null) return <TotalBrl info={item.oferta} cotacoes={cotacoes} interativo={interativo} />;
   return <span className="text-xs text-muted-foreground">sem valor em R$</span>;
 }
 
@@ -249,7 +230,7 @@ function CartoesRanking({ ranking, resultado, regiao, cotacoes, expandidos, alte
                     {pais && <p className="text-xs text-muted-foreground truncate">{pais}</p>}
                   </div>
                   <div className="text-right shrink-0 space-y-1">
-                    <div className="text-sm"><ValorTotal item={item} cotacoes={cotacoes} /></div>
+                    <div className="text-sm"><ValorTotal item={item} cotacoes={cotacoes} interativo={false} /></div>
                     {oferta && <BadgeMilhas oferta={oferta} />}
                   </div>
                 </div>
@@ -303,7 +284,7 @@ function SkeletonRanking() {
 type Estado = "inicial" | "carregando" | "resultado" | "erro";
 
 const Explorar = () => {
-  const salvoInicial = useMemo(lerSalvo, []);
+  const salvoInicial = useMemo(() => restaurarSalvo(sessaoDaAba()), []);
   const [form, setForm] = useState<FormExplorar>(salvoInicial?.form ?? FORM_VAZIO);
   const [resultado, setResultado] = useState<ExplorarResponse | null>(salvoInicial?.resultado ?? null);
   const [estado, setEstado] = useState<Estado>(salvoInicial?.resultado ? "resultado" : "inicial");
@@ -375,7 +356,7 @@ const Explorar = () => {
       rolarAteConteudoRef.current = true;
       setResultado(resp);
       setEstado("resultado");
-      gravarSalvo({ form: formUsado, resultado: resp, salvoEm: Date.now() });
+      gravarSalvo(sessaoDaAba(), { form: formUsado, resultado: resp });
       if (resp.fontes_com_falha?.length) {
         toast.warning(`Fonte sem resposta em parte das consultas (${resp.fontes_com_falha.join(", ")}): o ranking pode estar incompleto.`);
       }
@@ -701,9 +682,9 @@ const Explorar = () => {
             <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground mb-4">
               <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" />
               <p>
-                <strong className="font-semibold text-foreground">Valores estimados:</strong> milhas × cotação do milheiro + taxas
-                (moeda estrangeira convertida pelo câmbio turismo). A disponibilidade é a última vista pela fonte
-                (coluna “Visto”) e pode ter mudado: confirme na Busca antes de cotar.
+                <strong className="font-semibold text-foreground">Valores estimados:</strong> milhas × cotação do milheiro + taxas.
+                Taxas em moeda estrangeira são convertidas pelo câmbio turismo da tela, e o ranking é ordenado por esse valor.
+                A disponibilidade é a última vista pela fonte (coluna “Visto”) e pode ter mudado: confirme na Busca antes de cotar.
               </p>
             </div>
             {parcial && (

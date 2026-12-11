@@ -24,23 +24,25 @@ function CardTop({ dia, mostrarRota, cotacoes, onClick }: {
     <button
       type="button"
       onClick={onClick}
-      aria-label={`${dia.posicao}ª data mais barata, ${formatDataCurta(dia.data)}: abrir detalhes`}
       className="text-left bg-background border border-border rounded-xl p-3 transition-colors hover:border-primary/40 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0"
     >
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center justify-center rounded px-1.5 text-[11px] font-bold leading-5 bg-green-600 text-white">
-          {dia.posicao}º
+          {dia.posicao}º<span className="sr-only"> mais barata:</span>
         </span>
-        <span className="text-[11px] text-muted-foreground truncate">{dia.atualizado_em ? vistoHa(dia.atualizado_em) : ""}</span>
+        <span className="text-[11px] text-muted-foreground truncate">
+          {dia.atualizado_em ? vistoHa(dia.atualizado_em) : ""}<span className="sr-only">,</span>
+        </span>
       </div>
       <p className="mt-2 text-sm font-semibold text-foreground">
         {formatDataCurta(dia.data)}
         <span className="font-normal text-muted-foreground">/{dia.data.slice(0, 4)}</span>
       </p>
-      <div className="mt-0.5 text-base"><TotalBrl info={info} cotacoes={cotacoes} /></div>
+      <div className="mt-0.5 text-base"><TotalBrl info={info} cotacoes={cotacoes} interativo={false} /></div>
       <div className="mt-2 flex items-center gap-1.5 min-w-0">
         <span className={cn("shrink-0 inline-block px-2 py-0.5 rounded text-[11px] font-bold text-white", info.paradas === 0 ? "bg-green-600" : "bg-blue-600")}>
           {info.milhas.toLocaleString("pt-BR")} pts
+          <span className="sr-only">{info.paradas === 0 ? ", voo direto" : ", com conexão"}</span>
         </span>
       </div>
       <div className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground min-w-0">
@@ -50,13 +52,14 @@ function CardTop({ dia, mostrarRota, cotacoes, onClick }: {
       {mostrarRota && dia.rota && (
         <p className="mt-1 font-mono text-[11px] font-semibold text-blue-500 truncate">{dia.rota}</p>
       )}
+      <span className="sr-only">. Abrir detalhes</span>
     </button>
   );
 }
 
-function Secao({ secao, titulo, cabine, mostrarSentido, cotacoes, onSelecionar }: {
+function Secao({ secao, titulo, cabine, mostrarSentido, cotacoes, onSelecionar, onLimparFiltros }: {
   secao: SecaoMelhorPreco; titulo: string; cabine: string; mostrarSentido: boolean;
-  cotacoes: Cotacoes | null; onSelecionar: (dia: MelhorDoDia) => void;
+  cotacoes: Cotacoes | null; onSelecionar: (dia: MelhorDoDia) => void; onLimparFiltros?: () => void;
 }) {
   const { contagem, dias, top } = secao;
   const mostrarRota = secao.rotas.length > 1;
@@ -102,15 +105,20 @@ function Secao({ secao, titulo, cabine, mostrarSentido, cotacoes, onSelecionar }
           ))}
         </div>
       ) : (
-        <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
+        <div className="flex flex-wrap items-start gap-2 rounded-lg border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
           <Info className="h-4 w-4 mt-0.5 shrink-0" />
-          <p>
+          <p className="flex-1 min-w-[200px]">
             {comOferta > 0
               ? "Nenhuma data tem valor em R$: os programas encontrados não têm cotação do milheiro. Veja as milhas de cada data abaixo."
               : contagem.fora_dos_filtros > 0
-                ? "Os filtros atuais escondem todas as ofertas desta cabine. Ajuste ou limpe os filtros."
+                ? `Os filtros atuais escondem todas as ofertas desta cabine (${contagem.fora_dos_filtros} data${contagem.fora_dos_filtros !== 1 ? "s" : ""} com oferta).`
                 : `Nenhuma disponibilidade em ${rotuloCabine(cabine)} no período.`}
           </p>
+          {comOferta === 0 && contagem.fora_dos_filtros > 0 && onLimparFiltros && (
+            <button type="button" onClick={onLimparFiltros} className="text-sm font-medium text-blue-600 hover:underline">
+              Limpar filtros
+            </button>
+          )}
         </div>
       )}
 
@@ -130,14 +138,17 @@ function Secao({ secao, titulo, cabine, mostrarSentido, cotacoes, onSelecionar }
  * respeita os filtros da tela e mostra o menor total em R$ por data, por sentido.
  */
 export function MelhorPreco({
-  resultado, todas, filtradas, maxPontos, cotacoes, onSelecionar,
+  resultado, todas, filtradas, maxPontos, cotacoes, onSelecionar, onLimparFiltros,
 }: {
   resultado: BuscaResponse;
   todas: ResultRow[];
+  /** Linhas depois dos filtros da tela; vazio é válido (todas as datas com oferta ficam "fora dos filtros"). */
   filtradas: ResultRow[];
   maxPontos: number;
   cotacoes: Cotacoes | null;
   onSelecionar: (row: ResultRow, cabine: string) => void;
+  /** Ação de limpar os filtros, oferecida quando eles escondem todas as ofertas. */
+  onLimparFiltros?: () => void;
 }) {
   const cabinesDisponiveis = useMemo(
     () => CABINES_ORDER.filter((c) => todas.some((r) => r.cabines[c])),
@@ -197,6 +208,7 @@ export function MelhorPreco({
           mostrarSentido={temVolta}
           cotacoes={cotacoes}
           onSelecionar={(d) => { if (d.row) onSelecionar(d.row, cabine); }}
+          onLimparFiltros={onLimparFiltros}
         />
       ))}
     </div>

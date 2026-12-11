@@ -3,10 +3,7 @@ import { converterParaBRL } from "@/lib/cotacoes";
 import type { Cotacoes } from "@/lib/cotacoes";
 import type { Oferta } from "@/lib/api";
 
-/**
- * Campos de uma oferta (ou de uma célula de cabine da tabela) que entram no total.
- * A API serializa Decimal como texto ("85.30"); por isso tudo passa por Number().
- */
+/** Campos de uma oferta (ou de uma célula de cabine da tabela) que entram no total. Já numéricos (ver normalizarOferta). */
 export type ValorInfo = Pick<Oferta, "custo_total_brl" | "taxas_brl" | "taxas_valor" | "taxas_moeda">;
 
 export interface DetalheTotal {
@@ -23,10 +20,9 @@ export interface DetalheTotal {
   hasTaxa: boolean;
 }
 
-export function formatBRL(v: number | string | null): string {
+export function formatBRL(v: number | null): string {
   if (v == null) return "—";
-  const n = typeof v === "string" ? parseFloat(v) : v;
-  return "R$ " + n.toFixed(2).replace(".", ",");
+  return "R$ " + v.toFixed(2).replace(".", ",");
 }
 
 /**
@@ -49,6 +45,20 @@ export function detalharTotal(info: ValorInfo, cotacoes: Cotacoes | null): Detal
     isEstrangeira, isAproximado,
     hasTaxa: taxasValor > 0,
   };
+}
+
+/**
+ * Decomposição em texto, para nome acessível e `title`:
+ * "R$ 1452,64, aproximado. Passagem R$ 1100,00 + taxa EUR 57,90 (R$ 352,64 pelo câmbio turismo)".
+ */
+export function descricaoTotal(info: ValorInfo, cotacoes: Cotacoes | null): string {
+  const d = detalharTotal(info, cotacoes);
+  const inicio = `${formatBRL(d.total)}${d.isAproximado ? ", aproximado" : ""}`;
+  if (!d.hasTaxa) return `${inicio}. Passagem ${formatBRL(d.milhasBrl)}, sem taxa`;
+  const taxa = d.isEstrangeira
+    ? `taxa ${info.taxas_moeda} ${d.taxasValor.toFixed(2).replace(".", ",")} (${formatBRL(d.taxasBrl)}${d.isAproximado ? " pelo câmbio turismo" : ""})`
+    : `taxa ${formatBRL(d.taxasBrl)}`;
+  return `${inicio}. Passagem ${formatBRL(d.milhasBrl)} + ${taxa}`;
 }
 
 /** Total em R$ (milhas valoradas + taxas). null quando o programa não tem cotação do milheiro. */

@@ -95,3 +95,18 @@ describe("calcularMelhorPreco", () => {
     expect(secoes[0].dias.some((d) => d.data === "2027-03-20")).toBe(false);
   });
 });
+
+describe("calcularMelhorPreco com filtros que zeram tudo", () => {
+  it("datas com oferta viram 'fora dos filtros' e não há top 5", () => {
+    const rows = groupOfertas([
+      oferta({ data_ida: "2027-03-01" }),
+      oferta({ data_ida: "2027-03-03", programa: "smiles" }),
+    ]);
+    const [ida] = calcularMelhorPreco({
+      todas: rows, filtradas: [], cabine: "economica", maxPontos: 0, cotacoes: null,
+      intervaloIda: { inicio: "2027-03-01", fim: "2027-03-03" }, intervaloVolta: null,
+    });
+    expect(ida.dias.map((d) => d.status)).toEqual(["fora_dos_filtros", "sem_disponibilidade", "fora_dos_filtros"]);
+    expect(ida.top).toEqual([]);
+  });
+});
