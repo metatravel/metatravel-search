@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ExplorarResponse, Oferta } from "@/lib/api";
 import type { FormExplorar } from "@/lib/explorar";
 import {
-  CHAVE_SALVO, VALIDADE_SALVO_MS, VERSAO_SALVO, gravarSalvo, interpretarSalvo, restaurarSalvo,
+  CHAVE_ABERTOS, CHAVE_SALVO, VALIDADE_SALVO_MS, VERSAO_SALVO, gravarAbertos, gravarSalvo, interpretarSalvo, lerAbertos, restaurarSalvo,
 } from "@/lib/explorarSalvo";
 
 const AGORA = Date.parse("2027-02-10T12:00:00Z");
@@ -111,5 +111,32 @@ describe("restaurarSalvo / gravarSalvo", () => {
     expect(restaurarSalvo(quebrado, AGORA)).toBeNull();
     expect(() => gravarSalvo(quebrado, { form, resultado }, AGORA)).not.toThrow();
     expect(restaurarSalvo(null, AGORA)).toBeNull();
+  });
+});
+
+describe("destinos abertos (Voltar da Busca)", () => {
+  const mem = () => {
+    const m = new Map<string, string>();
+    return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) };
+  };
+  const resultado = { destinos: [{ destino: "LIS" }, { destino: "MCO" }] } as unknown as ExplorarResponse;
+
+  it("grava e relê os destinos abertos que existem no resultado", () => {
+    const s = mem();
+    gravarAbertos(s, new Set(["MCO", "XXX"]));
+    expect([...lerAbertos(s, resultado)]).toEqual(["MCO"]);
+  });
+
+  it("sem resultado, sem storage ou com lixo guardado devolve vazio", () => {
+    const s = mem();
+    gravarAbertos(s, ["MCO"]);
+    expect(lerAbertos(s, null).size).toBe(0);
+    expect(lerAbertos(null, resultado).size).toBe(0);
+    s.setItem(CHAVE_ABERTOS, "{quebrado");
+    expect(lerAbertos(s, resultado).size).toBe(0);
+    s.setItem(CHAVE_ABERTOS, JSON.stringify({ a: 1 }));
+    expect(lerAbertos(s, resultado).size).toBe(0);
+    s.setItem(CHAVE_ABERTOS, JSON.stringify(["mco", 3, "MCO"]));
+    expect([...lerAbertos(s, resultado)]).toEqual(["MCO"]);
   });
 });

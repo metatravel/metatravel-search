@@ -168,3 +168,10 @@ export function urlBusca(origem: string, destino: string, data: string, cabine: 
   const params = new URLSearchParams({ origem, destino, dataIda: data, cabine });
   return `/busca?${params.toString()}`;
 }
+
+/** Estado de navegação que a Busca usa para mostrar o botão "Voltar ao Explorar". */
+export const ESTADO_VEIO_DO_EXPLORAR = { de: "explorar" } as const;
+
+export function veioDoExplorar(state: unknown): boolean {
+  return typeof state === "object" && state !== null && (state as { de?: unknown }).de === "explorar";
+}
