@@ -35,6 +35,10 @@ class Oferta(BaseModel):
     taxas_moeda: str = "BRL"
     taxas_valor: Decimal = Decimal("0")
 
+    taxas_informadas: bool = Field(
+        default=True,
+        description="False quando a fonte não informa a taxa (ex.: Livelo no seats.aero): o total em R$ não inclui taxa",
+    )
     taxas_brl: Optional[Decimal] = None
     cotacao_milheiro_brl: Optional[Decimal] = None
     custo_total_brl: Optional[Decimal] = None

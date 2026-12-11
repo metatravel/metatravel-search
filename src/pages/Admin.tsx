@@ -7,6 +7,7 @@ import { Pencil, Trash2, Plus, Check, X, History, ToggleLeft, ToggleRight } from
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import Modal from "@/components/Modal";
+import { AirlineLogo as LogoPrograma } from "@/components/AirlineLogo";
 import {
   adminListarProgramas,
   adminCriarPrograma,
@@ -19,14 +20,6 @@ import {
   type CotacaoHistorico,
 } from "@/lib/api";
 import { toast } from "sonner";
-
-const PROGRAM_IATA: Record<string, string> = {
-  aeroplan: "AC", aadvantage: "AA", alaska: "AS", smiles: "G3",
-  azul: "AD", latam_pass: "LA", united: "UA", delta: "DL", emirates: "EK",
-  avios_british: "BA", avios_qatar: "QR", avios_iberia: "IB",
-  flying_blue: "AF", singapore: "SQ", turkish: "TK", lufthansa: "LH",
-  tap: "TP", finnair_plus: "AY", virgin_atlantic: "VS", etihad: "EY", qantas: "QF",
-};
 
 // Catálogo de programas conhecidos — usados no modal "Novo Programa"
 const PROGRAMAS_CATALOGO = [
@@ -51,19 +44,11 @@ const PROGRAMAS_CATALOGO = [
   { slug: "finnair_plus",   nome: "Finnair Plus",            moeda: "EUR" },
   { slug: "virgin_atlantic",nome: "Virgin Atlantic",         moeda: "GBP" },
   { slug: "qantas",         nome: "Qantas Frequent Flyer",  moeda: "USD" },
+  { slug: "livelo",         nome: "Livelo",                  moeda: "BRL" },
 ];
 
 function AirlineLogo({ slug }: { slug: string }) {
-  const iata = PROGRAM_IATA[slug];
-  if (!iata) return <span className="text-sm">✈️</span>;
-  return (
-    <img
-      src={`https://www.gstatic.com/flights/airline_logos/70px/${iata}.png`}
-      alt={iata}
-      className="w-6 h-6 object-contain"
-      onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-    />
-  );
+  return <LogoPrograma programa={slug} />;
 }
 
 function formatDate(iso: string | null): string {
@@ -228,12 +213,7 @@ function ModalNovoPrograma({
                     : "border-border hover:border-primary/50 hover:bg-muted/30"
                 }`}
               >
-                <img
-                  src={`https://www.gstatic.com/flights/airline_logos/70px/${PROGRAM_IATA[p.slug] || "XX"}.png`}
-                  alt={p.slug}
-                  className="w-6 h-6 object-contain flex-shrink-0"
-                  onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
-                />
+                <span className="flex-shrink-0"><LogoPrograma programa={p.slug} /></span>
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-foreground truncate">{p.nome}</p>
                   <p className="text-xs text-muted-foreground">{p.moeda}</p>

@@ -52,7 +52,7 @@ _ORCAMENTO_MIN_CHAMADA_S = 2.0
 _FOLGA_CANCELAMENTO_S = 1.5
 
 CACHE_TTL_S = 900
-_CACHE_VERSAO = "v1"
+_CACHE_VERSAO = "v2"  # v2: ofertas com taxas_informadas (Livelo)
 
 MSG_COTA_BAIXA = (
     "Cota diária da fonte quase no fim; a exploração fica bloqueada para preservar "

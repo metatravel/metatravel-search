@@ -106,3 +106,15 @@ describe("valorDoVoo com taxa em moeda diferente da linha", () => {
     expect(valorDoVoo({ milhas: 40000, taxas_valor: 100, taxas_moeda: "USD" }, linhaBrl, null)).toBeNull();
   });
 });
+
+describe("taxa não informada pela fonte (Livelo)", () => {
+  const livelo = { custo_total_brl: 2394, taxas_brl: 0, taxas_valor: 0, taxas_moeda: "USD", taxas_informadas: false };
+  it("a descrição avisa que a taxa não está incluída", () => {
+    expect(descricaoTotal(livelo, cotacoes)).toBe("R$ 2394,00. Passagem R$ 2394,00 + taxas (não informadas pela fonte, não incluídas)");
+  });
+  it("valorDoVoo propaga a marcação", () => {
+    const v = valorDoVoo({ milhas: 68400, taxas_valor: 0, taxas_moeda: "USD" }, { ...livelo, milhas: 68400, cotacao_milheiro_brl: 35 });
+    expect(v?.taxas_informadas).toBe(false);
+    expect(v?.custo_total_brl).toBe(2394);
+  });
+});

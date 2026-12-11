@@ -142,3 +142,42 @@ def test_falha_no_trips_cai_no_valor_da_disponibilidade(cache, monkeypatch):
     monkeypatch.setattr(httpx.AsyncClient, "get", _get)
     [t] = _detalhar()
     assert (t.milhas, t.taxas_valor, t.taxas_moeda) == (40715, 174.28, "BRL")
+
+
+# ── Livelo: o seats.aero devolve taxa zerada (desconhecida) ──────────────────
+
+def test_livelo_mapeada_e_marcada_sem_taxa_informada(cache, monkeypatch):
+    from app.schemas.busca import BuscaRequest
+    from app.schemas.oferta import Cabine
+    item_livelo = {"ID": "l1", "Date": "2027-02-01", "YAvailable": True, "YMileageCost": 68400, "YTotalTaxes": 0,
+                   "TaxesCurrency": "USD", "Route": {"OriginAirport": "GRU", "DestinationAirport": "MCO", "Source": "livelo"}}
+    item_latam = {**_AVAIL, "ID": "a2"}
+    item_smiles_sem_taxa = {"ID": "s1", "Date": "2027-02-01", "YAvailable": True, "YMileageCost": 50000, "YTotalTaxes": 0,
+                            "TaxesCurrency": "BRL", "Route": {"OriginAirport": "GRU", "DestinationAirport": "MCO", "Source": "smiles"}}
+    from app.adapters.base import ConsultaFonte
+    req = ConsultaFonte.de_busca(BuscaRequest(origem="GRU", destino="MCO", data_ida="2027-02-01", cabine=Cabine.ECONOMICA))
+    ofertas = seats_aero.SeatsAeroAdapter()._parse({"data": [item_livelo, item_latam, item_smiles_sem_taxa]}, req)
+    por_prog = {o.programa: o for o in ofertas}
+    assert por_prog["livelo"].taxas_informadas is False
+    assert por_prog["livelo"].link_reserva == "https://www.livelo.com.br/"
+    assert por_prog["latam_pass"].taxas_informadas is True
+    # Programa que não está na lista: taxa zero é taxa zero mesmo
+    assert por_prog["smiles"].taxas_informadas is True
+
+
+def test_livelo_no_detalhe_de_voos(cache, monkeypatch):
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+    avail = {"ID": "l1", "Date": "2027-02-01", "Source": "livelo", "YAvailable": True, "YMileageCost": 68400,
+             "YTotalTaxes": 0, "TaxesCurrency": "USD",
+             "Route": {"OriginAirport": "GRU", "DestinationAirport": "MCO", "Source": "livelo"}}
+    trips = {"data": [_trip("t", 68400, 0, [_seg("LA8190", "23:00", "11:40")])]}
+
+    async def _get(self, url, params=None, headers=None):
+        if url.endswith("/search"):
+            assert params["source"] == "livelo"
+            return _Resp({"data": [avail], "hasMore": False})
+        return _Resp(trips)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    [t] = asyncio.run(seats_aero.SeatsAeroAdapter().detalhar_voos("GRU", "MCO", "2027-02-01", "economica", "livelo"))
+    assert t.milhas == 68400 and t.taxas_informadas is False

@@ -18,6 +18,18 @@ export function TotalBrl({ info, cotacoes, interativo = true }: {
   const { milhasBrl, taxasValor, taxasBrl, total, isEstrangeira, isAproximado, hasTaxa } = detalharTotal(info, cotacoes);
   const aproximado = isAproximado && <span className="text-[10px] opacity-60 font-normal" aria-hidden="true">≈</span>;
 
+  // Fonte não informa a taxa (ex.: Livelo): o valor é só a passagem; avisa sem inventar número.
+  if (info.taxas_informadas === false) {
+    const desc = descricaoTotal(info, cotacoes);
+    return (
+      <span className="inline-flex items-baseline gap-1 font-bold text-green-600 dark:text-green-400" title={desc}>
+        {formatBRL(milhasBrl)}
+        <span className="text-[10px] font-medium text-muted-foreground" aria-hidden="true">+ taxas</span>
+        <span className="sr-only">{desc}</span>
+      </span>
+    );
+  }
+
   if (!interativo) {
     return (
       <span className="inline-flex items-center gap-0.5 font-bold text-green-600 dark:text-green-400" title={descricaoTotal(info, cotacoes)}>

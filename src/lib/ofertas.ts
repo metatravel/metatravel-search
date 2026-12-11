@@ -7,6 +7,8 @@ export type CabineInfo = {
   custo_total_brl: number | null;
   /** R$ por 1.000 milhas do programa (null = programa sem cotação). Usado para valorar cada voo do detalhe. */
   cotacao_milheiro_brl: number | null;
+  /** false: a fonte não informa a taxa (ex.: Livelo) e o total não a inclui. */
+  taxas_informadas: boolean;
   preco_cash_brl: number | null;
   valor_milheiro_brl: number | null;
   economia_percentual: number | null;
@@ -34,6 +36,7 @@ export function groupOfertas(ofertas: Oferta[]): ResultRow[] {
       taxas_brl: o.taxas_brl, taxas_valor: o.taxas_valor,
       taxas_moeda: o.taxas_moeda, custo_total_brl: o.custo_total_brl,
       cotacao_milheiro_brl: o.cotacao_milheiro_brl ?? null,
+      taxas_informadas: o.taxas_informadas !== false,
       preco_cash_brl: o.preco_cash_brl ?? null,
       valor_milheiro_brl: o.valor_milheiro_brl ?? null,
       economia_percentual: o.economia_percentual ?? null,

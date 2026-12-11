@@ -497,7 +497,7 @@ def test_resultado_completo_vai_para_o_cache_e_volta_como_hit(client, cache, mon
     primeira = client.post("/api/explorar", json=body, headers=_headers()).json()
     assert primeira["cache_hit"] is False
     (key,) = cache
-    assert key.startswith("explorar:v1:")
+    assert key.startswith("explorar:v2:")
     n = len(_Fonte.chamadas)
     segunda = client.post("/api/explorar", json=_body(origens=["GRU", "VCP"]), headers=_headers()).json()
     assert segunda["cache_hit"] is True and len(_Fonte.chamadas) == n  # ordem das origens não muda a chave

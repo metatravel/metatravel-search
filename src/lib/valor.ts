@@ -4,7 +4,7 @@ import type { Cotacoes } from "@/lib/cotacoes";
 import type { Oferta } from "@/lib/api";
 
 /** Campos de uma oferta (ou de uma célula de cabine da tabela) que entram no total. Já numéricos (ver normalizarOferta). */
-export type ValorInfo = Pick<Oferta, "custo_total_brl" | "taxas_brl" | "taxas_valor" | "taxas_moeda">;
+export type ValorInfo = Pick<Oferta, "custo_total_brl" | "taxas_brl" | "taxas_valor" | "taxas_moeda" | "taxas_informadas">;
 
 export interface DetalheTotal {
   /** Parte do total que vem das milhas (custo_total_brl - taxas_brl). */
@@ -54,6 +54,9 @@ export function detalharTotal(info: ValorInfo, cotacoes: Cotacoes | null): Detal
 export function descricaoTotal(info: ValorInfo, cotacoes: Cotacoes | null): string {
   const d = detalharTotal(info, cotacoes);
   const inicio = `${formatBRL(d.total)}${d.isAproximado ? ", aproximado" : ""}`;
+  if (info.taxas_informadas === false) {
+    return `${inicio}. Passagem ${formatBRL(d.milhasBrl)} + taxas (não informadas pela fonte, não incluídas)`;
+  }
   if (!d.hasTaxa) return `${inicio}. Passagem ${formatBRL(d.milhasBrl)}, sem taxa`;
   const taxa = d.isEstrangeira
     ? `taxa ${info.taxas_moeda} ${d.taxasValor.toFixed(2).replace(".", ",")} (${formatBRL(d.taxasBrl)}${d.isAproximado ? " pelo câmbio turismo" : ""})`
@@ -92,7 +95,7 @@ export function compararOpcoes(
  * como base; detalharTotal ainda reconverte pelo câmbio turismo da tela.
  */
 export function valorDoVoo(
-  voo: { milhas: number; taxas_valor: number; taxas_moeda: string },
+  voo: { milhas: number; taxas_valor: number; taxas_moeda: string; taxas_informadas?: boolean },
   ref: ValorInfo & { milhas: number; cotacao_milheiro_brl?: number | null },
   cotacoes: Cotacoes | null = null,
 ): ValorInfo | null {
@@ -121,5 +124,6 @@ export function valorDoVoo(
     taxas_brl: Math.round(taxasBrl * 100) / 100,
     taxas_valor: taxasValor,
     taxas_moeda: voo.taxas_moeda,
+    taxas_informadas: voo.taxas_informadas ?? ref.taxas_informadas,
   };
 }

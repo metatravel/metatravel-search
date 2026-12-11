@@ -17,7 +17,20 @@ export const PROGRAM_NAMES: Record<string, string> = {
   avios_iberia: "Iberia", flying_blue: "Flying Blue", singapore: "Singapore",
   turkish: "Turkish", lufthansa: "Lufthansa", tap: "TAP", finnair_plus: "Finnair",
   virgin_atlantic: "Virgin Atlantic", etihad: "Etihad", qantas: "Qantas",
+  livelo: "Livelo",
 };
+
+/** Programas sem companhia aérea própria (sem logo IATA): sigla exibida no lugar do logo. */
+export const PROGRAM_SIGLA: Record<string, string> = {
+  livelo: "LV",
+};
+
+/** Sigla de 2 letras para programa sem logo: a cadastrada ou as iniciais do nome. */
+export function siglaPrograma(slug: string): string {
+  if (PROGRAM_SIGLA[slug]) return PROGRAM_SIGLA[slug];
+  const nome = PROGRAM_NAMES[slug] || slug;
+  return nome.replace(/[^A-Za-z]/g, "").slice(0, 2).toUpperCase() || "?";
+}
 
 export const PROGRAM_IATA: Record<string, string> = {
   aeroplan: "AC", aadvantage: "AA", alaska: "AS", smiles: "G3", azul: "AD",

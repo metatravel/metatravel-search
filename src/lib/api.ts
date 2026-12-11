@@ -67,6 +67,8 @@ export interface Oferta {
   programa: string;
   milhas: number;
   taxas_moeda: string;
+  /** false: a fonte não informa a taxa deste programa (ex.: Livelo); o total em R$ não inclui taxa. */
+  taxas_informadas?: boolean;
   taxas_valor: number;
   taxas_brl: number | null;
   cotacao_milheiro_brl: number | null;
@@ -221,6 +223,8 @@ export interface Trip {
   milhas: number;
   taxas_valor: number;
   taxas_moeda: string;
+  /** false: a fonte não informa a taxa deste programa (ex.: Livelo); o total em R$ não inclui taxa. */
+  taxas_informadas?: boolean;
   paradas: number;
   duracao_minutos: number | null;
   segmentos: Segmento[];

@@ -106,7 +106,7 @@ Execução:
 - Fonte que falhar em parte das chamadas entra em `fontes_com_falha`; truncada
   em qualquer chamada entra em `fontes_truncadas`. Resultado com falha não vai
   para o cache.
-- Cache 15 min, chave versionada `explorar:v1:<sha>` com origens, destinos
+- Cache 15 min, chave versionada `explorar:v2:<sha>` com origens, destinos
   (ordenados), datas, cabine e programas.
 - Cota: o adapter lê `X-RateLimit-Remaining` de toda resposta do seats.aero e
   grava em Redis (`seats_aero:cota_restante`, com timestamp). Se o último valor

@@ -56,7 +56,21 @@ SOURCE_SLUG_MAP: dict[str, str] = {
     # programas brasileiros (via Moblix futuramente)
     "smiles":        "smiles",
     "latam":         "latam_pass",
+    "livelo":        "livelo",
 }
+
+# Fontes para as quais o seats.aero devolve taxa zerada por não conhecê-la
+# (verificado em 2026-12-10: Livelo GRU→MCO com YTotalTaxes=0). Nesses casos a
+# oferta sai com taxas_informadas=False e a tela mostra "+ taxas".
+_FONTES_SEM_TAXA: frozenset[str] = frozenset({"livelo"})
+
+
+def _taxas_informadas(slug: str, taxas_valor: object) -> bool:
+    try:
+        zero = Decimal(str(taxas_valor or 0)) == 0
+    except Exception:  # noqa: BLE001
+        zero = True
+    return not (slug in _FONTES_SEM_TAXA and zero)
 
 # Links de busca por programa. {o}=origem, {d}=destino, {dt}=data YYYY-MM-DD
 _BOOKING_LINKS: dict[str, str] = {
@@ -81,6 +95,7 @@ _BOOKING_LINKS: dict[str, str] = {
     "smiles":        "https://www.smiles.com.br/compra/passagem/resultado?originAirportCode={o}&destinationAirportCode={d}&departureDate={dt}&adults=1&tripType=2",
     "azul":          "https://www.voeazul.com.br/tudo-azul/compra-com-pontos",
     "latam_pass":    "https://www.latamairlines.com/br/pt/latam-pass/usar-pontos",
+    "livelo":        "https://www.livelo.com.br/",
 }
 
 
@@ -416,6 +431,7 @@ class SeatsAeroAdapter(BaseAdapter):
                         milhas=int(milhas_raw),
                         taxas_moeda=taxas_moeda,
                         taxas_valor=taxas_valor,
+                        taxas_informadas=_taxas_informadas(source_slug, taxas_valor),
                         link_reserva=item.get("URL") or _build_link_data(source_slug, origem, destino, date.fromisoformat(item["Date"])),
                         fonte=self.nome,
                         **oferta_kwargs,
@@ -521,6 +537,7 @@ class SeatsAeroAdapter(BaseAdapter):
                         id=avail["id"], origem=avail["origem"], destino=avail["destino"],
                         data=avail["data"], cabine=cabine, milhas=avail["milhas"],
                         taxas_valor=avail["taxas_valor"], taxas_moeda=avail["taxas_moeda"],
+                        taxas_informadas=avail["taxas_informadas"],
                         paradas=0 if avail["direto"] else 1, direto=avail["direto"],
                         assentos=avail["assentos"], airlines=avail["airlines"],
                         distancia_milhas=avail["distancia_milhas"],
@@ -565,6 +582,7 @@ _SLUG_TO_SOURCE: dict[str, str] = {
     "flying_blue": "flyingblue", "singapore": "singapore", "turkish": "turkish",
     "lufthansa": "lufthansa", "tap": "tap", "finnair_plus": "finnair",
     "virgin_atlantic": "virginatlantic", "etihad": "etihad", "qantas": "qantas",
+    "livelo": "livelo",
 }
 
 
@@ -589,12 +607,14 @@ def _parse_avail_item(item: dict, cabine: str, origem: str, destino: str, progra
     dist_raw = route.get("Distance")
     return {
         "id": str(item.get("ID") or ""),
+        "programa_slug": programa,
         "origem": route.get("OriginAirport") or origem,
         "destino": route.get("DestinationAirport") or destino,
         "data": item.get("Date") or "",
         "milhas": milhas,
         "taxas_valor": taxas_valor,
         "taxas_moeda": taxas_moeda,
+        "taxas_informadas": _taxas_informadas(programa, taxas_valor),
         "direto": direto,
         "assentos": int(assentos_raw) if assentos_raw is not None else None,
         "airlines": [a.strip() for a in airlines_raw.split(",") if a.strip()],
@@ -739,6 +759,7 @@ def _parse_trip_detail(
         milhas=milhas,
         taxas_valor=taxas_valor,
         taxas_moeda=taxas_moeda,
+        taxas_informadas=_taxas_informadas(avail["programa_slug"], taxas_valor),
         paradas=paradas,
         direto=paradas == 0,
         duracao_minutos=int(total_dur) if total_dur else None,

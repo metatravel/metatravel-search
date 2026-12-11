@@ -33,6 +33,7 @@ class Trip(BaseModel):
     milhas: int
     taxas_valor: float
     taxas_moeda: str
+    taxas_informadas: bool = True  # False: a fonte não informa a taxa deste programa (ex.: Livelo)
     paradas: int
     duracao_minutos: Optional[int] = None
     segmentos: list[Segmento] = []

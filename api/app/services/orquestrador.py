@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 CACHE_TTL_S = 900
 # Versão do formato gravado no cache; mudar o formato = mudar a versão (evita
 # servir entrada antiga incompatível).
-_CACHE_VERSAO = "v5"  # v5: atualizado_em com fuso
+_CACHE_VERSAO = "v6"  # v6: taxas_informadas (Livelo); v5: atualizado_em com fuso
 
 
 @dataclass
