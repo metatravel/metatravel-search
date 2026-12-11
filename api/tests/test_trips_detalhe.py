@@ -120,3 +120,25 @@ def test_so_outra_cabine_no_trips_devolve_vazio_e_nao_o_fallback(cache, monkeypa
                               cabine="business")]}
     _mock(monkeypatch, so_exec)
     assert _detalhar("economica") == []
+
+
+def test_mesmos_voos_com_conexao_em_horario_diferente_nao_sao_juntados(cache, monkeypatch):
+    a = _trip("a", 50000, 10000, [_seg("LA1", "10:00", "05:00"), _seg("LA2", "07:00", "12:00")])
+    b = _trip("b", 50000, 10000, [_seg("LA1", "10:00", "05:00"), _seg("LA2", "09:00", "14:00")])
+    sem_numero = _trip("c", 50000, 10000, [_seg(None, "10:00", "05:00")])
+    sem_numero2 = _trip("d", 50000, 10000, [_seg(None, "10:00", "05:00")])
+    _mock(monkeypatch, {"data": [a, b, sem_numero, sem_numero2]})
+    assert len(_detalhar()) == 4
+
+
+def test_falha_no_trips_cai_no_valor_da_disponibilidade(cache, monkeypatch):
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+
+    async def _get(self, url, params=None, headers=None):
+        if url.endswith("/search"):
+            return _Resp({"data": [_AVAIL], "hasMore": False}, cota="981")
+        return _Resp({"erro": "x"}, status=500)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    [t] = _detalhar()
+    assert (t.milhas, t.taxas_valor, t.taxas_moeda) == (40715, 174.28, "BRL")

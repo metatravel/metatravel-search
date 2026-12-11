@@ -93,3 +93,16 @@ describe("valorDoVoo (detalhe de voos)", () => {
     expect(computeTotalBrl(v, cotacoes)).toBeCloseTo(90 * 16.67 + 100 * 5.5, 2);
   });
 });
+
+describe("valorDoVoo com taxa em moeda diferente da linha", () => {
+  const linhaBrl = { milhas: 40715, custo_total_brl: 1192.16, taxas_brl: 174.28, taxas_valor: 174.28, taxas_moeda: "BRL",
+    cotacao_milheiro_brl: 25 };
+  it("usa o câmbio turismo da tela", () => {
+    const v = valorDoVoo({ milhas: 40000, taxas_valor: 100, taxas_moeda: "USD" }, linhaBrl, cotacoes)!;
+    expect(v.taxas_brl).toBe(550);
+    expect(v.custo_total_brl).toBe(1550);
+  });
+  it("sem câmbio → null (nunca soma a taxa como zero)", () => {
+    expect(valorDoVoo({ milhas: 40000, taxas_valor: 100, taxas_moeda: "USD" }, linhaBrl, null)).toBeNull();
+  });
+});

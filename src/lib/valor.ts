@@ -94,6 +94,7 @@ export function compararOpcoes(
 export function valorDoVoo(
   voo: { milhas: number; taxas_valor: number; taxas_moeda: string },
   ref: ValorInfo & { milhas: number; cotacao_milheiro_brl?: number | null },
+  cotacoes: Cotacoes | null = null,
 ): ValorInfo | null {
   if (ref.custo_total_brl == null) return null;
   let milheiro = ref.cotacao_milheiro_brl != null ? Number(ref.cotacao_milheiro_brl) : NaN;
@@ -108,6 +109,12 @@ export function valorDoVoo(
     taxasBrl = taxasValor;
   } else if (taxasValor > 0 && voo.taxas_moeda === ref.taxas_moeda && Number(ref.taxas_valor) > 0 && ref.taxas_brl != null) {
     taxasBrl = taxasValor * (Number(ref.taxas_brl) / Number(ref.taxas_valor));
+  } else if (taxasValor > 0) {
+    // Moeda diferente da referência: só o câmbio turismo da tela. Sem ele, não há total
+    // confiável — devolve null em vez de somar a taxa como zero.
+    const convertida = converterParaBRL(taxasValor, voo.taxas_moeda, cotacoes);
+    if (convertida == null) return null;
+    taxasBrl = convertida;
   }
   return {
     custo_total_brl: Math.round((milhasBrl + taxasBrl) * 100) / 100,

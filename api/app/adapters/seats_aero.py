@@ -635,9 +635,11 @@ def _ordenar_sem_repetidos(trips: list[Trip]) -> list[Trip]:
     vistos: set[tuple] = set()
     unicos: list[Trip] = []
     for t in trips:
-        voos = tuple(s.numero_voo or "" for s in t.segmentos)
-        partida = t.segmentos[0].partida if t.segmentos else None
-        chave = (voos, partida, t.cabine, t.milhas, round(t.taxas_valor, 2), t.taxas_moeda) if voos else (t.id,)
+        # Itinerário completo: cada segmento com voo, origem, destino e partida. Segmento sem
+        # número de voo não serve de identidade → o voo só é deduplicado pelo próprio ID.
+        segs = tuple((s.numero_voo, s.origem, s.destino, s.partida) for s in t.segmentos)
+        identificavel = bool(segs) and all(s.numero_voo for s in t.segmentos)
+        chave = (segs, t.cabine, t.milhas, round(t.taxas_valor, 2), t.taxas_moeda) if identificavel else (t.id,)
         if chave in vistos:
             continue
         vistos.add(chave)
