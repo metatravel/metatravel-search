@@ -300,9 +300,9 @@ async def explorar_destinos(req: ExplorarRequest, session: AsyncSession) -> Resu
     destinos = req.destinos_efetivos
 
     cota = await cota_conhecida(adapters)
-    if cota is not None and cota < settings.explorar_cota_minima:
-        raise CotaInsuficiente(cota)
 
+    # Cache primeiro: resultado em cache não gasta cota da fonte, então não há
+    # motivo para recusá-lo quando a cota está baixa.
     key = _cache_key(req, destinos)
     cached = await cache_get(key)
     if cached is not None:
@@ -310,6 +310,9 @@ async def explorar_destinos(req: ExplorarRequest, session: AsyncSession) -> Resu
         if resultado is not None:
             resultado.cota_restante = cota
             return resultado
+
+    if cota is not None and cota < settings.explorar_cota_minima:
+        raise CotaInsuficiente(cota)
 
     if not adapters:
         logger.error("[explorar] nenhuma fonte que aceite listas de aeroportos está configurada")

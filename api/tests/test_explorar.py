@@ -604,6 +604,22 @@ def test_cota_baixa_bloqueia_o_explorar(client, monkeypatch, cota, status):
         assert r.json()["cota_restante"] == cota
 
 
+def test_cota_baixa_ainda_serve_resultado_em_cache(client, monkeypatch):
+    # Resultado em cache não gasta cota da fonte: não deve ser recusado.
+    primeira = client.post("/api/explorar", json=_body(), headers=_headers())
+    assert primeira.status_code == 200, primeira.text
+    chamadas_antes = len(_Fonte.chamadas)
+    monkeypatch.setattr(_Fonte, "cota", 1)
+    r = client.post("/api/explorar", json=_body(), headers=_headers())
+    assert r.status_code == 200, r.text
+    assert r.json()["cache_hit"] is True
+    assert r.json()["cota_restante"] == 1
+    assert len(_Fonte.chamadas) == chamadas_antes
+    # Pedido diferente (sem cache) continua bloqueado.
+    outro = client.post("/api/explorar", json=_body(regiao="eua"), headers=_headers())
+    assert outro.status_code == 429
+
+
 def test_cota_baixa_nao_bloqueia_a_busca(client, monkeypatch):
     monkeypatch.setattr(_Fonte, "cota", 1)
     assert client.post("/api/explorar", json=_body(), headers=_headers()).status_code == 429
