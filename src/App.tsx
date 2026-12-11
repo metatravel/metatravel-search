@@ -6,6 +6,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import Index from "./pages/Index";
 import Busca from "./pages/Busca";
+import Explorar from "./pages/Explorar";
 import Login from "./pages/Login";
 import Cadastro from "./pages/Cadastro";
 import Historico from "./pages/Historico";
@@ -59,6 +60,7 @@ const App = () => (
         <Routes>
           <Route path="/" element={<Index />} />
           <Route path="/busca" element={<RequireAuth><Busca /></RequireAuth>} />
+          <Route path="/explorar" element={<RequireAuth><Explorar /></RequireAuth>} />
           <Route path="/login" element={<Login />} />
           <Route path="/cadastro" element={<Cadastro />} />
           <Route path="/definir-senha" element={<DefinirSenha />} />

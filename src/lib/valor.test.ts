@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import type { Cotacoes } from "@/lib/cotacoes";
+import { compararOpcoes, computeTotalBrl, descricaoTotal, detalharTotal, formatBRL } from "@/lib/valor";
+
+const cotacoes: Cotacoes = { USD: 5.5, EUR: 6, GBP: 7, CAD: 4, atualizado_em: new Date() };
+
+describe("computeTotalBrl", () => {
+  it("devolve null quando o programa não tem valor em R$", () => {
+    expect(computeTotalBrl({ custo_total_brl: null, taxas_brl: null, taxas_valor: 50, taxas_moeda: "USD" }, cotacoes)).toBeNull();
+  });
+
+  it("taxa em BRL entra como veio do backend", () => {
+    expect(computeTotalBrl({ custo_total_brl: 1800, taxas_brl: 300, taxas_valor: 300, taxas_moeda: "BRL" }, cotacoes)).toBe(1800);
+  });
+
+  it("taxa estrangeira é reconvertida pelo câmbio turismo da tela", () => {
+    // passagem = 2000 - 250 = 1750; taxa = 50 USD × 5,5 = 275
+    const info = { custo_total_brl: 2000, taxas_brl: 250, taxas_valor: 50, taxas_moeda: "USD" };
+    expect(computeTotalBrl(info, cotacoes)).toBeCloseTo(2025);
+    expect(detalharTotal(info, cotacoes).isAproximado).toBe(true);
+  });
+
+  it("sem câmbio carregado, usa a taxa em R$ do backend", () => {
+    const info = { custo_total_brl: 2000, taxas_brl: 250, taxas_valor: 50, taxas_moeda: "USD" };
+    expect(computeTotalBrl(info, null)).toBe(2000);
+    expect(detalharTotal(info, null).isAproximado).toBe(false);
+  });
+});
+
+describe("compararOpcoes", () => {
+  it("menor total primeiro; empate decide por milhas", () => {
+    expect(compararOpcoes({ total: 100, milhas: 50_000 }, { total: 200, milhas: 10_000 })).toBeLessThan(0);
+    expect(compararOpcoes({ total: 100, milhas: 50_000 }, { total: 100, milhas: 10_000 })).toBeGreaterThan(0);
+  });
+
+  it("sem valor nunca vale zero: fica depois de quem tem valor", () => {
+    expect(compararOpcoes({ total: null, milhas: 1 }, { total: 99_999, milhas: 500_000 })).toBeGreaterThan(0);
+    expect(compararOpcoes({ total: null, milhas: 30_000 }, { total: null, milhas: 40_000 })).toBeLessThan(0);
+  });
+});
+
+describe("formatBRL", () => {
+  it("mantém o formato da tabela", () => {
+    expect(formatBRL(3245.9)).toBe("R$ 3245,90");
+    expect(formatBRL(null)).toBe("—");
+  });
+});
+
+describe("descricaoTotal", () => {
+  it("traz total e decomposição para o nome acessível", () => {
+    const info = { custo_total_brl: 2000, taxas_brl: 250, taxas_valor: 50, taxas_moeda: "USD" };
+    expect(descricaoTotal(info, cotacoes)).toBe(
+      "R$ 2025,00, aproximado. Passagem R$ 1750,00 + taxa USD 50,00 (R$ 275,00 pelo câmbio turismo)",
+    );
+    expect(descricaoTotal({ custo_total_brl: 1800, taxas_brl: 300, taxas_valor: 300, taxas_moeda: "BRL" }, cotacoes))
+      .toBe("R$ 1800,00. Passagem R$ 1500,00 + taxa R$ 300,00");
+  });
+});

@@ -1,16 +1,15 @@
-from functools import lru_cache
 from typing import Any
 
-import airportsdata
 from fastapi import APIRouter, Query
+
+from app.data.aeroportos import dados_iata
 
 router = APIRouter()
 
 
-@lru_cache(maxsize=1)
 def _load() -> dict[str, Any]:
-    """Carrega o dataset IATA uma única vez (fica em memória na instância)."""
-    return airportsdata.load("IATA")
+    """Dataset IATA (carregado uma única vez por instância, compartilhado com o explorar)."""
+    return dados_iata()
 
 
 @router.get("/api/airports")

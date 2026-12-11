@@ -1,0 +1,85 @@
+// Cálculo do total em R$ de uma oferta: mesma regra na tabela, no Melhor preço e no Explorar.
+import { converterParaBRL } from "@/lib/cotacoes";
+import type { Cotacoes } from "@/lib/cotacoes";
+import type { Oferta } from "@/lib/api";
+
+/** Campos de uma oferta (ou de uma célula de cabine da tabela) que entram no total. Já numéricos (ver normalizarOferta). */
+export type ValorInfo = Pick<Oferta, "custo_total_brl" | "taxas_brl" | "taxas_valor" | "taxas_moeda">;
+
+export interface DetalheTotal {
+  /** Parte do total que vem das milhas (custo_total_brl - taxas_brl). */
+  milhasBrl: number;
+  /** Taxa na moeda original. */
+  taxasValor: number;
+  /** Taxa em R$: reconvertida pelo câmbio turismo quando a moeda é estrangeira. */
+  taxasBrl: number;
+  total: number;
+  isEstrangeira: boolean;
+  /** Taxa estrangeira convertida pelo câmbio da tela (valor aproximado). */
+  isAproximado: boolean;
+  hasTaxa: boolean;
+}
+
+export function formatBRL(v: number | null): string {
+  if (v == null) return "—";
+  return "R$ " + v.toFixed(2).replace(".", ",");
+}
+
+/**
+ * Decompõe o total: a parte das milhas vem do backend; a taxa em moeda estrangeira é
+ * reconvertida pelo câmbio turismo carregado na tela (quando disponível).
+ */
+export function detalharTotal(info: ValorInfo, cotacoes: Cotacoes | null): DetalheTotal {
+  const milhasBrl = Number(info.custo_total_brl) - Number(info.taxas_brl ?? 0);
+  const taxasValor = Number(info.taxas_valor);
+  const isEstrangeira = info.taxas_moeda !== "BRL" && taxasValor > 0;
+  let taxasBrl = Number(info.taxas_brl ?? 0);
+  let isAproximado = false;
+  if (isEstrangeira) {
+    const converted = converterParaBRL(taxasValor, info.taxas_moeda, cotacoes);
+    if (converted != null) { taxasBrl = converted; isAproximado = true; }
+  }
+  return {
+    milhasBrl, taxasValor, taxasBrl,
+    total: milhasBrl + taxasBrl,
+    isEstrangeira, isAproximado,
+    hasTaxa: taxasValor > 0,
+  };
+}
+
+/**
+ * Decomposição em texto, para nome acessível e `title`:
+ * "R$ 1452,64, aproximado. Passagem R$ 1100,00 + taxa EUR 57,90 (R$ 352,64 pelo câmbio turismo)".
+ */
+export function descricaoTotal(info: ValorInfo, cotacoes: Cotacoes | null): string {
+  const d = detalharTotal(info, cotacoes);
+  const inicio = `${formatBRL(d.total)}${d.isAproximado ? ", aproximado" : ""}`;
+  if (!d.hasTaxa) return `${inicio}. Passagem ${formatBRL(d.milhasBrl)}, sem taxa`;
+  const taxa = d.isEstrangeira
+    ? `taxa ${info.taxas_moeda} ${d.taxasValor.toFixed(2).replace(".", ",")} (${formatBRL(d.taxasBrl)}${d.isAproximado ? " pelo câmbio turismo" : ""})`
+    : `taxa ${formatBRL(d.taxasBrl)}`;
+  return `${inicio}. Passagem ${formatBRL(d.milhasBrl)} + ${taxa}`;
+}
+
+/** Total em R$ (milhas valoradas + taxas). null quando o programa não tem cotação do milheiro. */
+export function computeTotalBrl(info: ValorInfo, cotacoes: Cotacoes | null): number | null {
+  if (info.custo_total_brl == null) return null;
+  return detalharTotal(info, cotacoes).total;
+}
+
+/**
+ * Ordem de "melhor oferta": menor total em R$; empate ou sem valor → menor milhas.
+ * Quem tem valor vem sempre antes de quem não tem (nunca tratar "sem valor" como zero).
+ */
+export function compararOpcoes(
+  a: { total: number | null; milhas: number },
+  b: { total: number | null; milhas: number },
+): number {
+  if (a.total != null && b.total != null) {
+    if (a.total !== b.total) return a.total - b.total;
+    return a.milhas - b.milhas;
+  }
+  if (a.total != null) return -1;
+  if (b.total != null) return 1;
+  return a.milhas - b.milhas;
+}

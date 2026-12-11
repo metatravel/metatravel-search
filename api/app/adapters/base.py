@@ -8,9 +8,11 @@ FONTES_DISPONIBILIDADE, sem mexer em endpoint.
 """
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from datetime import date
+from typing import Optional
 
 from app.schemas.busca import BuscaRequest
-from app.schemas.oferta import Oferta
+from app.schemas.oferta import Cabine, Oferta
 from app.schemas.trip import Trip
 
 
@@ -33,12 +35,41 @@ class ResultadoFonte:
     ofertas: list[Oferta] = field(default_factory=list)
     truncado: bool = False       # a fonte tinha mais resultados do que o limite buscado
     falha_parcial: bool = False  # uma página seguinte falhou: resultado incompleto por erro
+    cota_restante: Optional[int] = None  # cota diária informada pela fonte nesta chamada, se houver
+
+
+@dataclass(frozen=True)
+class ConsultaFonte:
+    """
+    Consulta interna de disponibilidade, só ida, com uma ou mais origens e
+    destinos. Não é contrato HTTP: /api/busca continua recebendo BuscaRequest e
+    o adapter converte com de_busca(); o /api/explorar monta listas.
+    """
+
+    origens: tuple[str, ...]
+    destinos: tuple[str, ...]
+    data_ida: date
+    data_fim: date
+    cabine: Cabine
+
+    @classmethod
+    def de_busca(cls, req: BuscaRequest) -> "ConsultaFonte":
+        return cls(
+            origens=(req.origem,),
+            destinos=(req.destino,),
+            data_ida=req.data_ida,
+            data_fim=req.data_fim_efetiva,
+            cabine=req.cabine,
+        )
 
 
 class BaseAdapter(ABC):
     nome: str
     # Tempo máximo que o orquestrador espera por buscar(); cada fonte tem o seu.
     timeout_s: float = 8.0
+    # True quando a fonte aceita várias origens/destinos numa chamada (buscar_varios);
+    # só essas fontes atendem o /api/explorar.
+    aceita_listas: bool = False
 
     def configurado(self) -> bool:
         """False quando faltam credenciais; o adapter é ignorado sem erro."""
@@ -53,6 +84,21 @@ class BaseAdapter(ABC):
         falha e devolve o que as outras fontes trouxeram.
         """
         ...
+
+    async def buscar_varios(
+        self, consulta: ConsultaFonte, orcamento_s: Optional[float] = None
+    ) -> ResultadoFonte:
+        """
+        Disponibilidade de várias origens × destinos numa chamada (só ida).
+        orcamento_s limita o tempo total da chamada (paginação inclusa); a fonte
+        deve devolver o que já recebeu, com falha_parcial, em vez de estourar.
+        Só implementada por fontes com aceita_listas = True.
+        """
+        raise NotImplementedError(f"{self.nome} não aceita listas de aeroportos")
+
+    async def cota_restante(self) -> Optional[int]:
+        """Última cota diária conhecida da fonte (chamadas restantes), ou None se não se aplica/desconhecida."""
+        return None
 
     async def detalhar_voos(
         self, origem: str, destino: str, data: str, cabine: str, programa: str

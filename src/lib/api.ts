@@ -25,6 +25,16 @@ export async function lerErro(res: Response): Promise<string> {
   return texto || `Erro ${res.status}`;
 }
 
+/** Erro de resposta da API, com o status HTTP para a tela tratar casos como 429. */
+export class ErroApi extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = "ErroApi";
+    this.status = status;
+  }
+}
+
 async function getAuthHeaders(): Promise<Record<string, string>> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
@@ -41,6 +51,10 @@ export interface Programa {
   ativo: boolean;
 }
 
+/**
+ * Oferta já normalizada: os campos Decimal do backend (que o Pydantic serializa como texto,
+ * ex. "1364.45") chegam aqui como number, ou null quando o backend manda null.
+ */
 export interface Oferta {
   origem: string;
   destino: string;
@@ -71,6 +85,27 @@ export interface Oferta {
   economia_brl: number | null;
   economia_percentual: number | null;
   qualidade_resgate: string | null;
+}
+
+/** Campos Decimal da Oferta no backend (`app/schemas/oferta.py`). */
+const CAMPOS_DECIMAIS = [
+  "taxas_valor", "taxas_brl", "cotacao_milheiro_brl", "custo_total_brl", "preco_cash_brl",
+  "valor_milha_brl", "valor_milheiro_brl", "economia_brl", "economia_percentual",
+] as const;
+
+/** "1364.45" → 1364.45; null/""/inválido → null. */
+export function paraNumero(v: unknown): number | null {
+  if (v == null || v === "") return null;
+  const n = typeof v === "number" ? v : Number(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Converte os Decimal que chegam como texto. `taxas_valor` não é opcional no backend: ausente vira 0. */
+export function normalizarOferta(bruta: unknown): Oferta {
+  const o = { ...(bruta as Record<string, unknown>) };
+  for (const campo of CAMPOS_DECIMAIS) o[campo] = paraNumero(o[campo]);
+  if (o.taxas_valor == null) o.taxas_valor = 0;
+  return o as unknown as Oferta;
 }
 
 export interface BuscaResponse {
@@ -105,6 +140,23 @@ export interface BuscaRequest {
   cabine: string;
   adultos?: number;
   programas?: string[];
+}
+
+// ── Aeroportos (autocomplete) ─────────────────────────────────────────────────
+
+export interface Aeroporto {
+  iata: string;
+  name: string;
+  city: string;
+  country: string;
+}
+
+/** Autocomplete de aeroportos por IATA, cidade ou nome. Falha vira lista vazia (o campo aceita IATA digitado). */
+export async function buscarAeroportos(q: string, signal?: AbortSignal): Promise<Aeroporto[]> {
+  if (!q.trim()) return [];
+  const res = await fetch(`${API_BASE}/airports?q=${encodeURIComponent(q)}`, { signal });
+  if (!res.ok) return [];
+  return res.json();
 }
 
 export async function fetchProgramas(): Promise<Programa[]> {
@@ -283,7 +335,8 @@ export async function buscarPassagens(body: BuscaRequest): Promise<BuscaResponse
       throw new Error(await lerErro(res));
     }
 
-    return res.json();
+    const dados = (await res.json()) as BuscaResponse;
+    return { ...dados, ofertas: (dados.ofertas ?? []).map(normalizarOferta) };
   } catch (err: unknown) {
     if (err instanceof Error && err.name === "AbortError") {
       throw new Error("A busca demorou demais. Tente novamente.");
@@ -291,6 +344,149 @@ export async function buscarPassagens(body: BuscaRequest): Promise<BuscaResponse
     throw err;
   } finally {
     clearTimeout(timeout);
+  }
+}
+
+// ── Explorar destinos ─────────────────────────────────────────────────────────
+
+export interface AeroportoRegiao {
+  iata: string;
+  cidade: string;
+  pais: string;
+}
+
+export interface Regiao {
+  slug: string;
+  nome: string;
+  aeroportos: AeroportoRegiao[];
+}
+
+export interface ExplorarRequest {
+  /** 1 a 3 IATA. */
+  origens: string[];
+  /** Slug da região. Exatamente um entre `regiao` e `destinos`. */
+  regiao?: string;
+  /** 1 a 30 IATA. */
+  destinos?: string[];
+  data_ida: string;
+  /** Fim do período (inclusive), no máximo 121 dias. */
+  data_fim: string;
+  cabine: string;
+  /** Vazio = todos os programas. */
+  programas?: string[];
+}
+
+export interface MelhorPorData {
+  data: string;
+  melhor: Oferta;
+}
+
+export interface DestinoResumo {
+  destino: string;
+  cidade: string | null;
+  pais: string | null;
+  /** Oferta de menor custo_total_brl no período; null se nenhuma tem valor em R$. */
+  melhor: Oferta | null;
+  datas_com_disponibilidade: number;
+  programas: string[];
+  /** Menor oferta de cada data com disponibilidade, ordenado por data. */
+  por_data: MelhorPorData[];
+}
+
+export interface ExplorarResponse {
+  origens: string[];
+  regiao: string | null;
+  destinos_consultados: string[];
+  data_ida: string;
+  data_fim: string;
+  cabine: string;
+  cache_hit: boolean;
+  fontes_consultadas: string[];
+  fontes_com_falha: string[];
+  fontes_truncadas: string[];
+  /** Consultas restantes na cota diária da fonte; null se desconhecido. */
+  cota_restante: number | null;
+  destinos: DestinoResumo[];
+}
+
+let _regioesPromise: Promise<Regiao[]> | null = null;
+
+/** Regiões curadas (público, sem auth). Lista estática: fica em cache na aba; falha libera nova tentativa. */
+export function regioes(): Promise<Regiao[]> {
+  if (!_regioesPromise) {
+    const p = (async () => {
+      const res = await fetch(`${API_BASE}/regioes`);
+      if (!res.ok) throw new ErroApi(await lerErro(res), res.status);
+      return (await res.json()) as Regiao[];
+    })();
+    _regioesPromise = p;
+    p.catch(() => { if (_regioesPromise === p) _regioesPromise = null; });
+  }
+  return _regioesPromise;
+}
+
+/** Tempo máximo de espera do navegador: o backend tem orçamento de 45 s e a função, 60 s. */
+export const EXPLORAR_TIMEOUT_MS = 60_000;
+
+/**
+ * Ranking de destinos pelo menor custo no período. Exige login (Bearer).
+ * `signal` permite cancelar pela tela; o tempo limite de 60 s (que já inclui obter a sessão)
+ * vira erro legível.
+ * Cancelamento pelo chamador propaga o AbortError original.
+ */
+/** Rejeita com AbortError assim que o sinal for abortado, mesmo que `p` ainda não tenha terminado. */
+function comAbort<T>(p: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new DOMException("Aborted", "AbortError"));
+  return new Promise<T>((resolve, reject) => {
+    const aoAbortar = () => reject(new DOMException("Aborted", "AbortError"));
+    signal.addEventListener("abort", aoAbortar, { once: true });
+    p.then(resolve, reject).finally(() => signal.removeEventListener("abort", aoAbortar));
+  });
+}
+
+function normalizarExplorar(dados: ExplorarResponse): ExplorarResponse {
+  return {
+    ...dados,
+    destinos: (dados.destinos ?? []).map((d) => ({
+      ...d,
+      melhor: d.melhor ? normalizarOferta(d.melhor) : null,
+      por_data: (d.por_data ?? []).map((p) => ({ ...p, melhor: normalizarOferta(p.melhor) })),
+    })),
+  };
+}
+
+export async function explorar(body: ExplorarRequest, signal?: AbortSignal): Promise<ExplorarResponse> {
+  const controller = new AbortController();
+  let expirou = false;
+  const timeout = setTimeout(() => { expirou = true; controller.abort(); }, EXPLORAR_TIMEOUT_MS);
+  const repassarCancelamento = () => controller.abort();
+  if (signal) {
+    if (signal.aborted) controller.abort();
+    else signal.addEventListener("abort", repassarCancelamento, { once: true });
+  }
+
+  try {
+    // A sessão (que pode renovar o token pela rede) entra no mesmo prazo e no mesmo cancelamento.
+    const authHeaders = await comAbort(getAuthHeaders(), controller.signal);
+    const res = await fetch(`${API_BASE}/explorar`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", ...authHeaders },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new ErroApi(await lerErro(res), res.status);
+    }
+    return normalizarExplorar(await res.json());
+  } catch (err: unknown) {
+    // DOMException nem sempre é `instanceof Error` (ex.: jsdom); o nome basta.
+    if ((err as { name?: unknown } | null)?.name === "AbortError" && expirou) {
+      throw new ErroApi("A exploração passou de 60 s sem resposta. Tente um período menor ou menos destinos.", 0);
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener("abort", repassarCancelamento);
   }
 }
 

@@ -3,17 +3,18 @@ Adapter para a Partner API do seats.aero (Cached Search).
 Docs: https://developers.seats.aero/reference/cached-search
 """
 import asyncio
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 
 import httpx
 
-from app.adapters.base import BaseAdapter, FonteErroHTTP, FonteTimeout, ResultadoFonte
+from app.adapters.base import BaseAdapter, ConsultaFonte, FonteErroHTTP, FonteTimeout, ResultadoFonte
 from app.config import settings
 from app.schemas.busca import BuscaRequest
 from app.schemas.oferta import Cabine, Oferta
 from app.schemas.trip import BookingLink, Segmento, Trip
+from app.services.cache import cache_get, cache_set
 
 CABINE_MAP = {
     Cabine.ECONOMICA: "economy",
@@ -120,26 +121,147 @@ def _parse_visto_em(item: dict) -> datetime | None:
     return None
 
 
+# ── Cota diária (X-RateLimit-Remaining) ──────────────────────────────────────
+# Toda resposta do seats.aero informa quantas chamadas restam no dia (reset à
+# meia-noite UTC = 21h de Brasília). O Redis guarda o MÍNIMO visto no dia UTC
+# (seats_aero:cota_restante) para o /api/explorar decidir se ainda pode gastar
+# cota; sem Redis, vale o mínimo em memória desta instância. Falha do Redis
+# nunca derruba a busca.
+#
+# Mínimo do dia, e não "último gravado": instâncias e chamadas em paralelo
+# terminam fora de ordem, e uma chamada que começou antes (cota maior) não pode
+# sobrescrever uma cota mais baixa já registrada. Dentro do dia a cota só cai,
+# então o mínimo é o valor mais recente de verdade.
+#
+# A operação ler-comparar-gravar NÃO é atômica: duas gravações simultâneas
+# podem se cruzar e a maior vencer até a próxima gravação. A janela é de
+# milissegundos e aceitável, porque a cota mínima do explorar é uma proteção
+# suave (folga de 100 chamadas), não um limite rígido.
+#
+# Uma gravação por chamada ao adapter (com o menor valor das páginas dela), e
+# não uma por resposta: cada gravação custa um GET e um SET no Redis, e por
+# página isso somaria latência dentro do orçamento da paginação.
+_COTA_KEY = "seats_aero:cota_restante"
+_COTA_TIMEOUT_REDIS_S = 0.8
+_cota_mem: dict = {"valor": None, "em": None}
+
+
+def _cota_do_header(resp: object) -> Optional[int]:
+    """X-RateLimit-Remaining da resposta; None se ausente, inválido ou resposta sem headers."""
+    try:
+        bruto = resp.headers.get("X-RateLimit-Remaining")  # type: ignore[attr-defined]
+    except Exception:  # noqa: BLE001
+        return None
+    if bruto is None:
+        return None
+    try:
+        valor = int(str(bruto).strip())
+    except ValueError:
+        return None
+    return valor if valor >= 0 else None
+
+
+def _inicio_do_dia_utc(agora: datetime) -> datetime:
+    return agora.replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+def _cota_gravada(bruto: object) -> Optional[tuple[datetime, int]]:
+    """(em, valor) de uma entrada do Redis, ou None se o formato for inválido."""
+    if not isinstance(bruto, dict):
+        return None
+    valor, em = bruto.get("valor"), bruto.get("em")
+    if not isinstance(valor, int) or isinstance(valor, bool) or not isinstance(em, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(em.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)), valor
+
+
+def _vale_hoje(em: Optional[datetime], agora: datetime) -> bool:
+    return em is not None and em >= _inicio_do_dia_utc(agora)
+
+
+async def _gravar_minimo_no_redis(valor: int, agora: datetime) -> None:
+    atual = _cota_gravada(await cache_get(_COTA_KEY))
+    if atual is not None and _vale_hoje(atual[0], agora) and atual[1] <= valor:
+        return  # já há cota igual ou menor hoje: não sobrescreve com uma maior
+    # Expira no reset (meia-noite UTC): depois disso o valor não vale mais.
+    ttl = max(60, int((_inicio_do_dia_utc(agora) + timedelta(days=1) - agora).total_seconds()))
+    await cache_set(_COTA_KEY, {"valor": valor, "em": agora.isoformat()}, ttl=ttl)
+
+
+async def registrar_cota_restante(valor: int, timeout_s: float = _COTA_TIMEOUT_REDIS_S) -> None:
+    """
+    Registra a cota vista com a regra do mínimo do dia UTC, em memória e no
+    Redis ({valor, em: ISO UTC}). timeout_s limita a espera pelo Redis (leitura
+    e gravação juntas); sem tempo, só a memória é atualizada.
+    """
+    agora = datetime.now(timezone.utc)
+    if not (_vale_hoje(_cota_mem["em"], agora) and _cota_mem["valor"] is not None and _cota_mem["valor"] <= valor):
+        _cota_mem["valor"], _cota_mem["em"] = valor, agora
+    timeout_s = min(timeout_s, _COTA_TIMEOUT_REDIS_S)
+    if timeout_s < 0.05:
+        return
+    try:
+        await asyncio.wait_for(_gravar_minimo_no_redis(valor, agora), timeout=timeout_s)
+    except Exception as exc:  # noqa: BLE001 — a cota é informativa
+        print(f"[seats_aero] cota não gravada no Redis: {type(exc).__name__}")
+
+
+async def ler_cota_restante() -> Optional[int]:
+    """
+    Menor X-RateLimit-Remaining visto hoje (dia UTC), entre Redis e memória.
+    Valor de antes da meia-noite UTC já não vale (a cota renovou) → None.
+    """
+    candidatos: list[tuple[datetime, int]] = []
+    try:
+        bruto = await asyncio.wait_for(cache_get(_COTA_KEY), timeout=_COTA_TIMEOUT_REDIS_S)
+    except Exception:  # noqa: BLE001
+        bruto = None
+    gravada = _cota_gravada(bruto)
+    if gravada is not None:
+        candidatos.append(gravada)
+    if _cota_mem["valor"] is not None and _cota_mem["em"] is not None:
+        candidatos.append((_cota_mem["em"], _cota_mem["valor"]))
+    agora = datetime.now(timezone.utc)
+    hoje = [valor for em, valor in candidatos if _vale_hoje(em, agora)]
+    return min(hoje) if hoje else None
+
+
 class SeatsAeroAdapter(BaseAdapter):
     nome = "seats_aero"
     timeout_s = 30.0  # orçamento total; cada página recebe o que resta dele
+    aceita_listas = True  # origin_airport/destination_airport aceitam "FRA,LHR"
 
     def configurado(self) -> bool:
         return bool(settings.seats_aero_api_key)
 
+    async def cota_restante(self) -> Optional[int]:
+        return await ler_cota_restante()
+
     async def buscar(self, req: BuscaRequest) -> ResultadoFonte:
+        return await self.buscar_varios(ConsultaFonte.de_busca(req))
+
+    async def buscar_varios(
+        self, consulta: ConsultaFonte, orcamento_s: Optional[float] = None
+    ) -> ResultadoFonte:
         if not settings.seats_aero_api_key:
             print("[seats_aero] SEATS_AERO_API_KEY vazia, pulando")
             return ResultadoFonte()
 
+        # Cached Search aceita listas separadas por vírgula ("Comma-delimited if
+        # multiple, such as FRA,LHR"); com um aeroporto só, é o mesmo parâmetro de sempre.
         params: dict = {
-            "origin_airport": req.origem,
-            "destination_airport": req.destino,
-            "start_date": req.data_ida.isoformat(),
-            "end_date": req.data_fim_efetiva.isoformat(),
-            "cabin": CABINE_MAP[req.cabine],
+            "origin_airport": ",".join(consulta.origens),
+            "destination_airport": ",".join(consulta.destinos),
+            "start_date": consulta.data_ida.isoformat(),
+            "end_date": consulta.data_fim.isoformat(),
+            "cabin": CABINE_MAP[consulta.cabine],
             "take": _PAGINA,
         }
+        orcamento = self.timeout_s if orcamento_s is None else min(self.timeout_s, orcamento_s)
 
         itens: list[dict] = []
         vistos: set[str] = set()
@@ -147,67 +269,106 @@ class SeatsAeroAdapter(BaseAdapter):
         cursor_inicial = None  # fixo a partir da primeira resposta (ordenação estável)
         truncado = False
         falha_parcial = False
-        # Orçamento total (timeout_s do adapter, aplicado pelo orquestrador): cada
-        # página só pode usar o que resta, com 1 s de folga, para que uma página
-        # lenta não cancele o adapter inteiro e perca as páginas já recebidas.
-        inicio = asyncio.get_running_loop().time()
-        async with httpx.AsyncClient(timeout=_TIMEOUT_PAGINA_S) as client:
-            for pagina_n in range(_PAGINAS_MAX):
-                restante = self.timeout_s - (asyncio.get_running_loop().time() - inicio) - 1.0
-                if pagina_n > 0 and restante < 1.0:
-                    falha_parcial = True
-                    break
-                try:
-                    resp = await asyncio.wait_for(
-                        client.get(
-                            f"{settings.seats_aero_base_url}/search",
-                            params=params,
-                            headers={"Partner-Authorization": settings.seats_aero_api_key},
-                        ),
-                        timeout=max(0.5, min(_TIMEOUT_PAGINA_S, restante)),
-                    )
-                    resp.raise_for_status()
-                    data = resp.json()
-                    if not isinstance(data, dict) or not isinstance(data.get("data", []), list):
-                        raise ValueError("resposta do seats.aero em formato inesperado")
-                except (httpx.HTTPError, asyncio.TimeoutError, ValueError) as exc:
-                    if pagina_n == 0:
-                        if isinstance(exc, (httpx.TimeoutException, asyncio.TimeoutError)):
-                            raise FonteTimeout() from exc
-                        if isinstance(exc, httpx.HTTPStatusError):
-                            print(f"[seats_aero] HTTP {exc.response.status_code}: {exc.response.text[:200]}")
-                            raise FonteErroHTTP(exc.response.status_code) from exc
-                        raise
-                    # Página seguinte falhou (rede, HTTP, JSON): entrega o que já veio
-                    print(f"[seats_aero] página {pagina_n + 1} falhou ({type(exc).__name__}); resultado parcial")
-                    falha_parcial = True
-                    break
-                pagina = data.get("data") or []
-                recebidos += len(pagina)
-                for item in pagina:
-                    ident = str(item.get("ID") or "")
-                    if ident and ident in vistos:
-                        continue
-                    vistos.add(ident)
-                    itens.append(item)
-                if not data.get("hasMore"):
-                    break
-                if cursor_inicial is None:
-                    cursor_inicial = data.get("cursor")
-                if cursor_inicial is None:
-                    truncado = True  # a API diz que há mais, mas não deu cursor para continuar
-                    break
-                params = {**params, "cursor": cursor_inicial, "skip": recebidos}
-            else:
-                truncado = True
+        cotas: list[int] = []  # X-RateLimit-Remaining de cada resposta
+        # Orçamento total (timeout_s do adapter, aplicado pelo orquestrador, ou o
+        # orcamento_s do explorar): cada página só pode usar o que resta, com 1 s
+        # de folga, para que uma página lenta não cancele o adapter inteiro e
+        # perca as páginas já recebidas.
+        loop = asyncio.get_running_loop()
+        inicio = loop.time()
 
-        ofertas = self._parse({"data": itens}, req)
+        def _sobra() -> float:
+            return orcamento - (loop.time() - inicio)
+
+        try:
+            async with httpx.AsyncClient(timeout=_TIMEOUT_PAGINA_S) as client:
+                for pagina_n in range(_PAGINAS_MAX):
+                    restante = _sobra() - 1.0
+                    if pagina_n > 0 and restante < 1.0:
+                        falha_parcial = True
+                        break
+                    try:
+                        resp = await asyncio.wait_for(
+                            client.get(
+                                f"{settings.seats_aero_base_url}/search",
+                                params=params,
+                                headers={"Partner-Authorization": settings.seats_aero_api_key},
+                            ),
+                            timeout=max(0.5, min(_TIMEOUT_PAGINA_S, restante)),
+                        )
+                        cota = _cota_do_header(resp)  # antes do raise: 429 também informa a cota
+                        if cota is not None:
+                            cotas.append(cota)
+                        resp.raise_for_status()
+                        data = resp.json()
+                        # Sem a chave "data" (ou com "data" que não é lista) é formato
+                        # inválido, não "zero resultados": senão iria para o cache como completo.
+                        if not isinstance(data, dict) or not isinstance(data.get("data"), list):
+                            raise ValueError("resposta do seats.aero em formato inesperado")
+                    except (httpx.HTTPError, asyncio.TimeoutError, ValueError) as exc:
+                        if pagina_n == 0:
+                            if isinstance(exc, (httpx.TimeoutException, asyncio.TimeoutError)):
+                                raise FonteTimeout() from exc
+                            if isinstance(exc, httpx.HTTPStatusError):
+                                print(f"[seats_aero] HTTP {exc.response.status_code}: {exc.response.text[:200]}")
+                                raise FonteErroHTTP(exc.response.status_code) from exc
+                            raise
+                        # Página seguinte falhou (rede, HTTP, JSON): entrega o que já veio
+                        print(f"[seats_aero] página {pagina_n + 1} falhou ({type(exc).__name__}); resultado parcial")
+                        falha_parcial = True
+                        break
+                    pagina = data["data"]
+                    recebidos += len(pagina)
+                    for item in pagina:
+                        ident = str(item.get("ID") or "")
+                        if ident and ident in vistos:
+                            continue
+                        vistos.add(ident)
+                        itens.append(item)
+                    if not data.get("hasMore"):
+                        break
+                    if cursor_inicial is None:
+                        cursor_inicial = data.get("cursor")
+                    if cursor_inicial is None:
+                        truncado = True  # a API diz que há mais, mas não deu cursor para continuar
+                        break
+                    params = {**params, "cursor": cursor_inicial, "skip": recebidos}
+                else:
+                    truncado = True
+        except Exception:
+            # Primeira página falhou: a cota vista (ex.: 429 com Remaining 0) ainda vale.
+            if cotas:
+                await registrar_cota_restante(min(cotas), timeout_s=_sobra() - 0.2)
+            raise
+
+        cota_final = min(cotas) if cotas else None
+        if cota_final is not None:
+            await registrar_cota_restante(cota_final, timeout_s=_sobra() - 0.2)
+
+        ofertas, sem_rota = self._parse_com_descartes({"data": itens}, consulta)
+        if sem_rota:
+            # Com listas, item sem Route completo não tem rota conhecida: o resultado
+            # não é completo e não pode ir para o cache como se fosse.
+            print(f"[seats_aero] {sem_rota} item(ns) sem Route.OriginAirport/DestinationAirport descartado(s)")
+            falha_parcial = True
         print(f"[seats_aero] ok, total={len(ofertas)} truncado={truncado} falha_parcial={falha_parcial}")
-        return ResultadoFonte(ofertas=ofertas, truncado=truncado, falha_parcial=falha_parcial)
+        return ResultadoFonte(
+            ofertas=ofertas, truncado=truncado, falha_parcial=falha_parcial, cota_restante=cota_final,
+        )
 
-    def _parse(self, data: dict, req: BuscaRequest) -> list[Oferta]:
-        prefix = _CABINE_PREFIX[req.cabine]
+    def _parse(self, data: dict, consulta: ConsultaFonte) -> list[Oferta]:
+        return self._parse_com_descartes(data, consulta)[0]
+
+    def _parse_com_descartes(self, data: dict, consulta: ConsultaFonte) -> tuple[list[Oferta], int]:
+        """Ofertas e quantos itens disponíveis foram descartados por falta de rota no Route."""
+        prefix = _CABINE_PREFIX[consulta.cabine]
         ofertas: list[Oferta] = []
+        sem_rota = 0
+        # Com um aeroporto de cada lado, um Route incompleto ainda identifica a
+        # rota. Com listas, origem/destino vêm SÓ do Route: usar a string da
+        # lista ("LIS,MAD") como aeroporto seria inventar a rota.
+        origem_padrao = consulta.origens[0] if len(consulta.origens) == 1 else None
+        destino_padrao = consulta.destinos[0] if len(consulta.destinos) == 1 else None
 
         for item in data.get("data", []):
             # Só inclui se houver disponibilidade na cabine solicitada
@@ -215,9 +376,14 @@ class SeatsAeroAdapter(BaseAdapter):
                 continue
 
             try:
-                route = item.get("Route", {})
-                origem = route.get("OriginAirport") or req.origem
-                destino = route.get("DestinationAirport") or req.destino
+                route = item.get("Route")
+                if not isinstance(route, dict):
+                    route = {}
+                origem = route.get("OriginAirport") or origem_padrao
+                destino = route.get("DestinationAirport") or destino_padrao
+                if not origem or not destino:
+                    sem_rota += 1
+                    continue
                 cia = route.get("Source") or "??"
                 source_slug = SOURCE_SLUG_MAP.get(cia.lower(), cia.lower())
 
@@ -244,7 +410,7 @@ class SeatsAeroAdapter(BaseAdapter):
                         destino=destino,
                         data_ida=date.fromisoformat(item["Date"]),
                         cia_aerea=cia,
-                        cabine=req.cabine,
+                        cabine=consulta.cabine,
                         paradas=paradas,
                         programa=source_slug,
                         milhas=int(milhas_raw),
@@ -259,7 +425,7 @@ class SeatsAeroAdapter(BaseAdapter):
                 print(f"[seats_aero] parse skip: {exc}")
                 continue
 
-        return ofertas
+        return ofertas, sem_rota
 
     async def detalhar_voos(
         self, origem: str, destino: str, data: str, cabine: str, programa: str
@@ -282,6 +448,13 @@ class SeatsAeroAdapter(BaseAdapter):
         if source:
             params["source"] = source
 
+        cotas: list[int] = []  # X-RateLimit-Remaining do /search e de cada /trips
+
+        def _anotar_cota(resposta: object) -> None:
+            cota = _cota_do_header(resposta)
+            if cota is not None:
+                cotas.append(cota)
+
         try:
             async with httpx.AsyncClient(timeout=20.0) as client:
                 # 1) Busca disponibilidade para obter IDs
@@ -290,6 +463,7 @@ class SeatsAeroAdapter(BaseAdapter):
                     params=params,
                     headers={"Partner-Authorization": settings.seats_aero_api_key},
                 )
+                _anotar_cota(resp)
                 resp.raise_for_status()
                 search_data = resp.json()
 
@@ -310,6 +484,7 @@ class SeatsAeroAdapter(BaseAdapter):
                             f"{settings.seats_aero_base_url}/trips/{avail_item['ID']}",
                             headers={"Partner-Authorization": settings.seats_aero_api_key},
                         )
+                        _anotar_cota(r)
                         if r.status_code == 200:
                             flights = r.json()
                             # Resposta: {"data": [...], "booking_links": [...], "carriers": {...}}
@@ -353,6 +528,10 @@ class SeatsAeroAdapter(BaseAdapter):
             raise FonteTimeout() from exc
         except httpx.HTTPStatusError as exc:
             raise FonteErroHTTP(exc.response.status_code) from exc
+        finally:
+            # Respostas em paralelo: a menor cota é a mais recente.
+            if cotas:
+                await registrar_cota_restante(min(cotas))
 
 
 # ── Detalhe de voos (GET /api/trips) ─────────────────────────────────────────

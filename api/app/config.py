@@ -35,5 +35,9 @@ class Settings(BaseSettings):
 
     duffel_api_key: str = ""
 
+    # /api/explorar fica bloqueado (429) quando a última cota diária conhecida da
+    # fonte (X-RateLimit-Remaining) estiver abaixo disto, para preservar as cotações.
+    explorar_cota_minima: int = 100
+
 
 settings = Settings()

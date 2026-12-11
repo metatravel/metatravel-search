@@ -1,13 +1,17 @@
 """
-Rate limit por IP via Upstash Redis.
-- POST /api/busca: anônimo 10 req/min, autenticado 30 req/min
-- GET  /api/trips: anônimo 10 req/min, autenticado 30 req/min
+Rate limit via Upstash Redis, com limite e chave próprios por balde (IP ou usuário).
+- POST /api/busca:    anônimo 10 req/min, autenticado 30 req/min
+- GET  /api/trips:    anônimo 10 req/min, autenticado 30 req/min
   (cada chamada a /api/trips gera até 9 requisições ao seats.aero)
+- POST /api/explorar: 6 req/min POR USUÁRIO (sub do token validado; sem token
+  válido, por IP). Cada exploração faz até 8 consultas paginadas à fonte e
+  gasta a cota diária; anônimo recebe 401 de qualquer forma.
 
 Sem Redis configurado ou com Redis fora do ar, o limite é ignorado:
 indisponibilidade do cache nunca derruba a busca.
 """
 import time
+from typing import Optional
 
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse
@@ -24,7 +28,25 @@ _LIMIT_AUTENTICADO = 30
 _ROTAS_LIMITADAS = {
     ("POST", "/api/busca"): "busca",
     ("GET", "/api/trips"): "trips",
+    ("POST", "/api/explorar"): "explorar",
 }
+
+# balde -> (limite anônimo, limite autenticado), por minuto
+_LIMITES: dict[str, tuple[int, int]] = {
+    "busca": (_LIMIT_ANONIMO, _LIMIT_AUTENTICADO),
+    "trips": (_LIMIT_ANONIMO, _LIMIT_AUTENTICADO),
+    "explorar": (6, 6),
+}
+
+
+# Baldes contados por usuário (sub do token) em vez de por IP: na agência vários
+# cotadores saem pelo mesmo IP. busca e trips seguem por IP.
+_POR_USUARIO = {"explorar"}
+
+
+def _limite(balde: str, autenticado: bool) -> int:
+    anonimo, logado = _LIMITES.get(balde, (_LIMIT_ANONIMO, _LIMIT_AUTENTICADO))
+    return logado if autenticado else anonimo
 
 
 def _get_ip(request: Request) -> str:
@@ -38,15 +60,27 @@ def _get_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _is_authenticated(request: Request) -> bool:
+def _payload_valido(request: Request) -> Optional[dict]:
+    """Payload do token se ele for válido (mesma validação do resto da API), senão None."""
     auth = request.headers.get("Authorization", "")
     if not auth.startswith("Bearer "):
-        return False
+        return None
     try:
-        _decode(auth[7:])  # aceita HS256 e ES256/RS256 (JWKS), como o resto da API
-        return True
+        return _decode(auth[7:])  # aceita HS256 e ES256/RS256 (JWKS), como o resto da API
     except Exception:
-        return False
+        return None
+
+
+def _is_authenticated(request: Request) -> bool:
+    return _payload_valido(request) is not None
+
+
+def _chave(balde: str, request: Request, payload: Optional[dict], minuto: int) -> str:
+    if balde in _POR_USUARIO and payload is not None:
+        sub = str(payload.get("sub") or "").strip()
+        if sub:
+            return f"ratelimit:{balde}:u:{sub}:{minuto}"
+    return f"ratelimit:{balde}:{_get_ip(request)}:{minuto}"
 
 
 class RateLimitMiddleware(BaseHTTPMiddleware):
@@ -55,11 +89,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if balde is None:
             return await call_next(request)
 
-        ip = _get_ip(request)
-        autenticado = _is_authenticated(request)
-        limite = _LIMIT_AUTENTICADO if autenticado else _LIMIT_ANONIMO
+        payload = _payload_valido(request)
+        limite = _limite(balde, payload is not None)
         minuto = int(time.time() // 60)
-        key = f"ratelimit:{balde}:{ip}:{minuto}"
+        key = _chave(balde, request, payload, minuto)
 
         contagem = await cache_incr(key, ttl=60)
         if contagem is None:
