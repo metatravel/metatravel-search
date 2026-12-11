@@ -23,9 +23,15 @@ function precoTexto(d: DiaCalendario): string {
   return d.total != null ? `${formatBRL(d.total)}${d.aproximado ? " ≈" : ""}` : "";
 }
 
+/** "+ taxas" ao lado do R$ quando a fonte não informa a taxa (o valor não a inclui). */
+function MaisTaxas({ d, className }: { d: DiaCalendario; className?: string }) {
+  if (!d.parcial || d.status !== "com_valor") return null;
+  return <span className={cn("text-[10px] font-medium text-muted-foreground whitespace-nowrap", className)}>+ taxas</span>;
+}
+
 function descricao(d: DiaCalendario, mostrarRota: boolean): string {
   const partes = [formatDataCurta(d.data)];
-  if (d.status === "com_valor") partes.push(precoTexto(d));
+  if (d.status === "com_valor") partes.push(d.parcial ? `${precoTexto(d)} + taxas (não informadas pela fonte)` : precoTexto(d));
   else partes.push(STATUS_TEXTO[d.status]);
   if (d.programa) partes.push(nomePrograma(d.programa));
   if (d.milhas != null) partes.push(formatMilhas(d.milhas));
@@ -134,7 +140,10 @@ export function CalendarioPrecos({
               >
                 {cabecalho}
                 {d.status === "com_valor" ? (
-                  <span className="text-xs lg:text-sm font-bold text-green-600 dark:text-green-400 whitespace-nowrap">{precoTexto(d)}</span>
+                  <span className="flex flex-wrap items-baseline gap-x-1">
+                    <span className="text-xs lg:text-sm font-bold text-green-600 dark:text-green-400 whitespace-nowrap">{precoTexto(d)}</span>
+                    <MaisTaxas d={d} />
+                  </span>
                 ) : (
                   <span className="text-[10px] leading-tight text-muted-foreground">
                     <span className="block font-semibold text-foreground">{d.milhas != null ? formatMilhas(d.milhas) : ""}</span>
@@ -192,6 +201,7 @@ export function CalendarioPrecos({
                   d.status === "com_valor" ? "text-sm font-bold text-green-600 dark:text-green-400" : "text-[11px] text-muted-foreground",
                 )}>
                   {d.status === "com_valor" ? precoTexto(d) : "sem valor em R$"}
+                  <MaisTaxas d={d} className="block text-right" />
                 </span>
                 <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
               </button>
@@ -205,6 +215,9 @@ export function CalendarioPrecos({
         <span className="inline-flex items-center gap-1.5"><Posicao n={1} /> as 5 datas mais baratas</span>
         <span><strong className="font-semibold">sem valor em R$</strong>: programa sem cotação do milheiro</span>
         <span><strong className="font-semibold">≈</strong>: taxa convertida pelo câmbio turismo</span>
+        {dias.some((d) => d.parcial) && (
+          <span><strong className="font-semibold">+ taxas</strong>: a fonte não informa a taxa (ex.: Livelo); o valor não a inclui e fica atrás dos completos</span>
+        )}
       </div>
     </>
   );

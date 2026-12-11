@@ -3,7 +3,7 @@ import type { DestinoResumo, ExplorarRequest, Oferta } from "@/lib/api";
 import type { Cotacoes } from "@/lib/cotacoes";
 import { dataISOValida, diasEntre } from "@/lib/datas";
 import { datasDaFaixa, marcarMaisBaratos, type DiaCalendario } from "@/lib/melhorPreco";
-import { compararOpcoes, computeTotalBrl, detalharTotal } from "@/lib/valor";
+import { compararOpcoes, computeTotalBrl, detalharTotal, ehParcial } from "@/lib/valor";
 
 export const MAX_ORIGENS = 3;
 export const MAX_DESTINOS = 30;
@@ -92,7 +92,7 @@ export function montarRequest(f: FormExplorar): ExplorarRequest {
 }
 
 function opcao(o: Oferta, cotacoes: Cotacoes | null) {
-  return { total: computeTotalBrl(o, cotacoes), milhas: o.milhas };
+  return { total: computeTotalBrl(o, cotacoes), milhas: o.milhas, parcial: ehParcial(o) };
 }
 
 export interface DestinoRanking {
@@ -115,7 +115,10 @@ export function ofertaDestaque(d: DestinoResumo, cotacoes: Cotacoes | null): Ofe
   );
 }
 
-/** Ranking: menor total em R$; sem valor vai para o fim, por menor milhas (mesma regra do contrato). */
+/**
+ * Ranking: destinos com total completo pelo total; depois os que só têm valor parcial
+ * (taxa não informada); por fim os sem valor, por menor milhas (mesma regra do backend).
+ */
 export function ordenarDestinos(destinos: DestinoResumo[], cotacoes: Cotacoes | null): DestinoRanking[] {
   return destinos
     .map((resumo) => {
@@ -126,7 +129,10 @@ export function ordenarDestinos(destinos: DestinoResumo[], cotacoes: Cotacoes | 
       if (!a.oferta && !b.oferta) return 0;
       if (!a.oferta) return 1;
       if (!b.oferta) return -1;
-      return compararOpcoes({ total: a.total, milhas: a.oferta.milhas }, { total: b.total, milhas: b.oferta.milhas });
+      return compararOpcoes(
+        { total: a.total, milhas: a.oferta.milhas, parcial: ehParcial(a.oferta) },
+        { total: b.total, milhas: b.oferta.milhas, parcial: ehParcial(b.oferta) },
+      );
     });
 }
 
@@ -141,7 +147,7 @@ export function diasDoDestino(
     const o = porData.get(data);
     if (!o) {
       return {
-        data, status: "sem_disponibilidade", total: null, aproximado: false, milhas: null,
+        data, status: "sem_disponibilidade", total: null, aproximado: false, parcial: false, milhas: null,
         programa: null, paradas: null, rota: null, atualizado_em: null, posicao: null,
       };
     }
@@ -151,6 +157,7 @@ export function diasDoDestino(
       status: total != null ? "com_valor" : "sem_valor",
       total,
       aproximado: total != null && detalharTotal(o, cotacoes).isAproximado,
+      parcial: total != null && ehParcial(o),
       milhas: o.milhas,
       programa: o.programa,
       paradas: o.paradas,

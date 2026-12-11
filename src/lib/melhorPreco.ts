@@ -2,7 +2,7 @@
 import type { Cotacoes } from "@/lib/cotacoes";
 import { diasEntre, listarDatas } from "@/lib/datas";
 import type { CabineInfo, ResultRow } from "@/lib/ofertas";
-import { compararOpcoes, computeTotalBrl, detalharTotal } from "@/lib/valor";
+import { compararOpcoes, computeTotalBrl, detalharTotal, ehParcial } from "@/lib/valor";
 
 /**
  * - com_valor: há oferta e a melhor tem total em R$
@@ -19,6 +19,8 @@ export interface DiaCalendario {
   total: number | null;
   /** Taxa estrangeira convertida pelo câmbio da tela. */
   aproximado: boolean;
+  /** Valor sem a taxa, que a fonte não informa (ex.: Livelo): mostrado com "+ taxas". */
+  parcial: boolean;
   milhas: number | null;
   programa: string | null;
   paradas: number | null;
@@ -48,11 +50,19 @@ export interface Intervalo { inicio: string; fim: string }
 
 export const TOP_DATAS = 5;
 
-/** Marca `posicao` 1..n nas datas mais baratas com valor em R$ e devolve essas datas em ordem. */
+/** Dia no formato de `compararOpcoes`. */
+export function opcaoDoDia(d: DiaCalendario) {
+  return { total: d.total, milhas: d.milhas ?? 0, parcial: d.parcial };
+}
+
+/**
+ * Marca `posicao` 1..n nas datas mais baratas com valor em R$ e devolve essas datas em ordem.
+ * Datas com valor parcial só entram depois de todas as completas (e só se sobrar vaga).
+ */
 export function marcarMaisBaratos<T extends DiaCalendario>(dias: T[], n = TOP_DATAS): T[] {
   const top = dias
     .filter((d) => d.status === "com_valor")
-    .sort((a, b) => compararOpcoes({ total: a.total, milhas: a.milhas ?? 0 }, { total: b.total, milhas: b.milhas ?? 0 }))
+    .sort((a, b) => compararOpcoes(opcaoDoDia(a), opcaoDoDia(b)))
     .slice(0, n);
   top.forEach((d, i) => { d.posicao = i + 1; });
   return top;
@@ -107,6 +117,7 @@ export function calcularMelhorPreco(params: {
         status: total != null ? "com_valor" : "sem_valor",
         total,
         aproximado: total != null && detalharTotal(info, cotacoes).isAproximado,
+        parcial: total != null && ehParcial(info),
         milhas: info.milhas,
         programa: row.programa,
         paradas: info.paradas,
@@ -124,14 +135,12 @@ export function calcularMelhorPreco(params: {
     const dias: MelhorDoDia[] = datasDaFaixa(intervalo, doSentido.map((r) => r.data_ida)).map((data) => {
       const opcoes = candidatos.get(data);
       if (opcoes?.length) {
-        return opcoes.reduce((melhor, o) =>
-          compararOpcoes({ total: o.total, milhas: o.milhas ?? 0 }, { total: melhor.total, milhas: melhor.milhas ?? 0 }) < 0 ? o : melhor,
-        );
+        return opcoes.reduce((melhor, o) => (compararOpcoes(opcaoDoDia(o), opcaoDoDia(melhor)) < 0 ? o : melhor));
       }
       return {
         data,
         status: comCabine.has(data) ? "fora_dos_filtros" : "sem_disponibilidade",
-        total: null, aproximado: false, milhas: null, programa: null, paradas: null,
+        total: null, aproximado: false, parcial: false, milhas: null, programa: null, paradas: null,
         rota: null, atualizado_em: null, posicao: null, row: null, info: null,
       };
     });

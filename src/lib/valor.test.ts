@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Cotacoes } from "@/lib/cotacoes";
-import { compararOpcoes, computeTotalBrl, descricaoTotal, detalharTotal, formatBRL, valorDoVoo } from "@/lib/valor";
+import { compararOpcoes, computeTotalBrl, descricaoTotal, detalharTotal, ehParcial, faixaValor, formatBRL, valorDoVoo } from "@/lib/valor";
 
 const cotacoes: Cotacoes = { USD: 5.5, EUR: 6, GBP: 7, CAD: 4, atualizado_em: new Date() };
 
@@ -116,5 +116,31 @@ describe("taxa não informada pela fonte (Livelo)", () => {
     const v = valorDoVoo({ milhas: 68400, taxas_valor: 0, taxas_moeda: "USD" }, { ...livelo, milhas: 68400, cotacao_milheiro_brl: 35 });
     expect(v?.taxas_informadas).toBe(false);
     expect(v?.custo_total_brl).toBe(2394);
+  });
+});
+
+describe("compararOpcoes com valor parcial (taxa não informada)", () => {
+  const completo = (total: number, milhas = 50_000) => ({ total, milhas });
+  const parcial = (total: number, milhas = 50_000) => ({ total, milhas, parcial: true });
+  const semValor = (milhas: number) => ({ total: null, milhas });
+
+  it("parcial mais barato nunca vence completo", () => {
+    expect(compararOpcoes(completo(1192), parcial(900))).toBeLessThan(0);
+    expect(compararOpcoes(parcial(900), completo(1192))).toBeGreaterThan(0);
+  });
+
+  it("ordem em faixas: completos pelo total, parciais pelo valor parcial, sem valor por milhas", () => {
+    const lista = [semValor(10_000), parcial(800), completo(2000), parcial(600), completo(1500), semValor(5_000)];
+    const ordenada = [...lista].sort(compararOpcoes);
+    expect(ordenada).toEqual([completo(1500), completo(2000), parcial(600), parcial(800), semValor(5_000), semValor(10_000)]);
+  });
+
+  it("parcial sem total conta como sem valor; empate no parcial decide por milhas", () => {
+    expect(compararOpcoes({ total: null, milhas: 1, parcial: true }, semValor(2))).toBeLessThan(0);
+    expect(compararOpcoes(parcial(900, 60_000), parcial(900, 40_000))).toBeGreaterThan(0);
+    expect(faixaValor(parcial(1))).toBe(1);
+    expect(ehParcial({ taxas_informadas: false })).toBe(true);
+    expect(ehParcial({ taxas_informadas: true })).toBe(false);
+    expect(ehParcial({})).toBe(false);
   });
 });

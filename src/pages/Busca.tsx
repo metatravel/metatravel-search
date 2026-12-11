@@ -19,7 +19,7 @@ import { dataISOValida, dataLocalISO } from "@/lib/datas";
 import { formatMilhas, formatRelativeTime } from "@/lib/formato";
 import { groupOfertas, type ResultRow } from "@/lib/ofertas";
 import { CABINE_LABELS, CABINES_ORDER, PROGRAM_IATA, PROGRAM_NAMES, type Cabine } from "@/lib/programas";
-import { computeTotalBrl, formatBRL, valorDoVoo } from "@/lib/valor";
+import { computeTotalBrl, ehParcial, faixaValor, formatBRL, valorDoVoo } from "@/lib/valor";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -696,10 +696,12 @@ const Busca = () => {
           const bInfo = b.cabines[sortCol];
           const av = aInfo ? computeTotalBrl(aInfo, cotacoes) : null;
           const bv = bInfo ? computeTotalBrl(bInfo, cotacoes) : null;
-          // linhas sem valor ficam sempre no final, independente da direção
-          if (av === null && bv === null) return 0;
-          if (av === null) return 1;
-          if (bv === null) return -1;
+          // Faixas fixas em qualquer direção: total completo, depois valor parcial (taxa não
+          // informada, ex.: Livelo), depois sem valor. A direção vale dentro de cada faixa.
+          const fa = faixaValor({ total: av, milhas: 0, parcial: !!aInfo && ehParcial(aInfo) });
+          const fb = faixaValor({ total: bv, milhas: 0, parcial: !!bInfo && ehParcial(bInfo) });
+          if (fa !== fb) return fa - fb;
+          if (av === null || bv === null) return 0;
           return dir * (av - bv);
         }
       }

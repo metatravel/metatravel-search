@@ -33,7 +33,9 @@ function ofertaValida(x: unknown): x is Oferta {
   return ehTexto(x.origem) && ehTexto(x.destino) && ehTexto(x.data_ida) && ehTexto(x.cabine)
     && ehTexto(x.programa) && ehTexto(x.taxas_moeda) && ehTexto(x.atualizado_em)
     && ehNumero(x.milhas) && ehNumero(x.paradas) && ehNumero(x.taxas_valor)
-    && DECIMAIS_OFERTA.every((c) => ehNumeroOuNulo(x[c]));
+    && DECIMAIS_OFERTA.every((c) => ehNumeroOuNulo(x[c]))
+    // Opcional (respostas anteriores à Livelo não têm); quando vem, precisa ser booleano.
+    && (x.taxas_informadas === undefined || typeof x.taxas_informadas === "boolean");
 }
 
 function porDataValida(x: unknown): x is MelhorPorData {

@@ -110,3 +110,51 @@ describe("calcularMelhorPreco com filtros que zeram tudo", () => {
     expect(ida.top).toEqual([]);
   });
 });
+
+describe("calcularMelhorPreco com valor parcial (Livelo, taxa não informada)", () => {
+  const livelo = (p: Partial<Oferta>) =>
+    oferta({ programa: "livelo", taxas_valor: 0, taxas_brl: 0, taxas_moeda: "USD", taxas_informadas: false, ...p });
+  const latam = (p: Partial<Oferta>) => oferta({ programa: "latam_pass", ...p });
+
+  it("na mesma data, a completa mais cara vence a parcial mais barata", () => {
+    const rows = groupOfertas([
+      latam({ data_ida: "2027-03-01", custo_total_brl: 1192, taxas_brl: 292, taxas_valor: 292 }),
+      livelo({ data_ida: "2027-03-01", custo_total_brl: 900, milhas: 60_000 }),
+    ]);
+    const [ida] = calcularMelhorPreco({
+      todas: rows, filtradas: rows, cabine: "economica", maxPontos: 0, cotacoes: null,
+      intervaloIda: { inicio: "2027-03-01", fim: "2027-03-01" }, intervaloVolta: null,
+    });
+    expect(ida.dias[0]).toMatchObject({ programa: "latam_pass", total: 1192, parcial: false, posicao: 1 });
+  });
+
+  it("data só com parcial: aparece com o valor parcial e entra no top 5 depois das completas", () => {
+    const rows = groupOfertas([
+      livelo({ data_ida: "2027-03-01", custo_total_brl: 500 }),
+      latam({ data_ida: "2027-03-02", custo_total_brl: 1500 }),
+      latam({ data_ida: "2027-03-03", custo_total_brl: 1200 }),
+    ]);
+    const [ida] = calcularMelhorPreco({
+      todas: rows, filtradas: rows, cabine: "economica", maxPontos: 0, cotacoes: null,
+      intervaloIda: { inicio: "2027-03-01", fim: "2027-03-03" }, intervaloVolta: null,
+    });
+    expect(ida.dias[0]).toMatchObject({ status: "com_valor", total: 500, parcial: true });
+    expect(ida.top.map((d) => [d.data, d.posicao, d.parcial])).toEqual([
+      ["2027-03-03", 1, false], ["2027-03-02", 2, false], ["2027-03-01", 3, true],
+    ]);
+  });
+
+  it("com 5 datas completas, a parcial não ganha medalha mesmo sendo a mais barata", () => {
+    const rows = groupOfertas([
+      livelo({ data_ida: "2027-03-01", custo_total_brl: 300 }),
+      ...["02", "03", "04", "05", "06"].map((d, i) => latam({ data_ida: `2027-03-${d}`, custo_total_brl: 1000 + i * 100 })),
+    ]);
+    const [ida] = calcularMelhorPreco({
+      todas: rows, filtradas: rows, cabine: "economica", maxPontos: 0, cotacoes: null,
+      intervaloIda: { inicio: "2027-03-01", fim: "2027-03-06" }, intervaloVolta: null,
+    });
+    expect(ida.dias[0]).toMatchObject({ parcial: true, posicao: null });
+    expect(ida.top.every((d) => !d.parcial)).toBe(true);
+    expect(ida.top).toHaveLength(5);
+  });
+});

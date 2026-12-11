@@ -70,20 +70,34 @@ export function computeTotalBrl(info: ValorInfo, cotacoes: Cotacoes | null): num
   return detalharTotal(info, cotacoes).total;
 }
 
+/** Valor parcial: há R$, mas sem a taxa, que a fonte não informa (ex.: Livelo). */
+export function ehParcial(info: { taxas_informadas?: boolean }): boolean {
+  return info.taxas_informadas === false;
+}
+
+export interface OpcaoComparavel {
+  total: number | null;
+  milhas: number;
+  /** Total sem a taxa (taxas_informadas = false). Ignorado quando não há total. */
+  parcial?: boolean;
+}
+
+/** 0 = total completo; 1 = valor parcial; 2 = sem valor em R$ (mesma regra do backend, `faixa_valor`). */
+export function faixaValor(o: OpcaoComparavel): 0 | 1 | 2 {
+  if (o.total == null) return 2;
+  return o.parcial ? 1 : 0;
+}
+
 /**
- * Ordem de "melhor oferta": menor total em R$; empate ou sem valor → menor milhas.
- * Quem tem valor vem sempre antes de quem não tem (nunca tratar "sem valor" como zero).
+ * Ordem de "melhor oferta", em faixas: (1) total completo, pelo total; (2) valor parcial
+ * (taxa não informada), pelo valor parcial; (3) sem valor em R$, pela menor milhagem.
+ * Parcial nunca vence completo, e "sem valor" nunca vale zero. Empate no R$ → menor milhas.
  */
-export function compararOpcoes(
-  a: { total: number | null; milhas: number },
-  b: { total: number | null; milhas: number },
-): number {
-  if (a.total != null && b.total != null) {
-    if (a.total !== b.total) return a.total - b.total;
-    return a.milhas - b.milhas;
-  }
-  if (a.total != null) return -1;
-  if (b.total != null) return 1;
+export function compararOpcoes(a: OpcaoComparavel, b: OpcaoComparavel): number {
+  const fa = faixaValor(a);
+  const fb = faixaValor(b);
+  if (fa !== fb) return fa - fb;
+  if (fa < 2 && a.total !== b.total) return (a.total as number) - (b.total as number);
   return a.milhas - b.milhas;
 }
 

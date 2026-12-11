@@ -140,3 +140,21 @@ describe("destinos abertos (Voltar da Busca)", () => {
     expect([...lerAbertos(s, resultado)]).toEqual(["MCO"]);
   });
 });
+
+describe("taxas_informadas no conteúdo salvo", () => {
+  const comTaxas = (v: unknown) => {
+    const x = JSON.parse(JSON.stringify(valido()));
+    x.resultado.destinos[0].por_data[0].melhor.taxas_informadas = v;
+    return JSON.stringify(x);
+  };
+  it("aceita ausente ou booleano", () => {
+    expect(interpretarSalvo(JSON.stringify(valido()), AGORA)).not.toBeNull();
+    expect(interpretarSalvo(comTaxas(false), AGORA)).not.toBeNull();
+    expect(interpretarSalvo(comTaxas(true), AGORA)).not.toBeNull();
+  });
+  it("descarta quando não é booleano", () => {
+    expect(interpretarSalvo(comTaxas("false"), AGORA)).toBeNull();
+    expect(interpretarSalvo(comTaxas(0), AGORA)).toBeNull();
+    expect(interpretarSalvo(comTaxas(null), AGORA)).toBeNull();
+  });
+});

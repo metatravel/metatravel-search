@@ -119,3 +119,34 @@ describe("veioDoExplorar", () => {
     expect(veioDoExplorar({ de: "historico" })).toBe(false);
   });
 });
+
+describe("valor parcial (Livelo, taxa não informada) no Explorar", () => {
+  const livelo = (p: Partial<Oferta>) =>
+    oferta({ programa: "livelo", taxas_valor: 0, taxas_brl: 0, taxas_moeda: "USD", taxas_informadas: false, ...p });
+
+  it("destino só com parcial fica depois dos completos e antes dos sem valor", () => {
+    const mco = destino("MCO", [livelo({ destino: "MCO", custo_total_brl: 500 })]);
+    const mia = destino("MIA", [oferta({ destino: "MIA", custo_total_brl: 3000 })]);
+    const jfk = destino("JFK", [oferta({ destino: "JFK", custo_total_brl: 2000 })]);
+    const ord = destino("ORD", [oferta({ destino: "ORD", custo_total_brl: null, taxas_brl: null, milhas: 1000 })]);
+    const r = ordenarDestinos([mco, ord, mia, jfk], null);
+    expect(r.map((x) => x.resumo.destino)).toEqual(["JFK", "MIA", "MCO", "ORD"]);
+    expect(r[2].total).toBe(500);
+  });
+
+  it("o destaque do destino é a completa, mesmo com uma parcial mais barata em outra data", () => {
+    const d = destino("MCO", [
+      livelo({ destino: "MCO", data_ida: "2027-03-02", custo_total_brl: 700 }),
+      oferta({ destino: "MCO", data_ida: "2027-03-05", custo_total_brl: 1800 }),
+    ]);
+    // o helper escolhe `melhor` só pelo R$ (a parcial); a tela não confia nisso
+    expect(d.melhor?.programa).toBe("livelo");
+    const [item] = ordenarDestinos([d], null);
+    expect(item.oferta?.data_ida).toBe("2027-03-05");
+    const dias = diasDoDestino(d, { inicio: "2027-03-02", fim: "2027-03-05" }, null);
+    const medalhas = dias.filter((x) => x.posicao).sort((a, b) => (a.posicao ?? 0) - (b.posicao ?? 0));
+    expect(medalhas.map((x) => [x.data, x.posicao, x.parcial])).toEqual([
+      ["2027-03-05", 1, false], ["2027-03-02", 2, true],
+    ]);
+  });
+});
