@@ -57,7 +57,7 @@ const Index = () => (
     <section className="py-20 bg-background">
       <div className="container mx-auto px-4">
         <h2 className="text-3xl font-bold text-center text-foreground mb-12">
-          Por que usar o <span className="text-gradient-gold">VooMilhas</span>?
+          Por que usar o <span className="text-gradient-gold">MetaTravel</span>?
         </h2>
         <div className="grid md:grid-cols-3 gap-8">
           {benefits.map((b) => (

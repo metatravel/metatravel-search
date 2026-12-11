@@ -39,7 +39,7 @@ const Cadastro = () => {
         <div className="w-full max-w-md">
           <div className="text-center mb-8">
             <Plane className="h-10 w-10 text-gold mx-auto mb-3" />
-            <h1 className="text-2xl font-bold text-foreground">Criar conta no VooMilhas</h1>
+            <h1 className="text-2xl font-bold text-foreground">Criar conta no MetaTravel</h1>
           </div>
           <form onSubmit={handleSignup} className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-sm">
             <div className="space-y-2">
