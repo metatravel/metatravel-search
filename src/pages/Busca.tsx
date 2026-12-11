@@ -1,11 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, ChevronDown, Clock, ExternalLink, Info, Search, SearchX, SlidersHorizontal, X } from "lucide-react";
+import { ArrowLeftRight, CalendarDays, ChevronDown, Clock, ExternalLink, Info, Search, SearchX, SlidersHorizontal, Table2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import Modal from "@/components/Modal";
 import AeroportosInput from "@/components/AeroportosInput";
 import AirlineLogo from "@/components/AirlineLogo";
+import MelhorPreco from "@/components/MelhorPreco";
 import TotalBrl from "@/components/TotalBrl";
 import type { BuscaResponse, Trip } from "@/lib/api";
 import { buscarPassagens, emFila, fetchTrips, mensagemErro } from "@/lib/api";
@@ -366,13 +367,17 @@ function TripCard({
 // ─── DetailModal ──────────────────────────────────────────────────────────────
 
 function DetailModal({
-  row, onClose, allRows, cotacoes,
+  row, onClose, allRows, cotacoes, cabineInicial,
 }: {
   row: ResultRow; onClose: () => void; allRows: ResultRow[]; cotacoes: Cotacoes | null;
+  /** Cabine aberta ao entrar (Melhor preço abre na cabine escolhida); sem ela, a primeira disponível. */
+  cabineInicial?: string;
 }) {
   const nome = PROGRAM_NAMES[row.programa] || row.programa;
   const availableCabines = CABINES_ORDER.filter((c) => row.cabines[c]);
-  const [activeCabine, setActiveCabine] = useState<string>(availableCabines[0] || "economica");
+  const [activeCabine, setActiveCabine] = useState<string>(
+    cabineInicial && row.cabines[cabineInicial] ? cabineInicial : availableCabines[0] || "economica",
+  );
   const [trips, setTrips] = useState<Trip[]>([]);
   const [loadingTrips, setLoadingTrips] = useState(false);
 
@@ -623,6 +628,11 @@ const Busca = () => {
 
   // Modal
   const [selectedRow, setSelectedRow] = useState<ResultRow | null>(null);
+  const [cabineModal, setCabineModal] = useState<string | undefined>(undefined);
+  const abrirDetalhe = (row: ResultRow, cabine?: string) => { setCabineModal(cabine); setSelectedRow(row); };
+
+  // Visão do resultado: tabela completa ou menor preço por data (mesmo resultado, sem nova chamada)
+  const [visao, setVisao] = useState<"tabela" | "melhor_preco">("tabela");
 
   // Cotacoes
   const { cotacoes } = useCotacoes();
@@ -1072,6 +1082,26 @@ const Busca = () => {
           <>
             {/* Filter bar */}
             <div className="flex items-center gap-2 mb-4 flex-wrap">
+              <div role="group" aria-label="Visualização do resultado" className="inline-flex rounded-lg border border-border bg-background p-0.5 mr-1">
+                {([
+                  { id: "tabela", label: "Tabela", Icon: Table2 },
+                  { id: "melhor_preco", label: "Melhor preço", Icon: CalendarDays },
+                ] as const).map(({ id, label, Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={visao === id}
+                    onClick={() => setVisao(id)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-sm font-medium transition-colors ${
+                      visao === id ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    {label}
+                  </button>
+                ))}
+              </div>
+
               <span className="text-sm text-muted-foreground mr-1">
                 {resultado.total} oferta{resultado.total !== 1 ? "s" : ""}
                 {resultado.cache_hit && <span className="ml-1.5 text-xs bg-muted px-1.5 py-0.5 rounded">cache</span>}
@@ -1224,6 +1254,15 @@ const Busca = () => {
                   </button>
                 )}
               </div>
+            ) : visao === "melhor_preco" ? (
+              <MelhorPreco
+                resultado={resultado}
+                todas={rows}
+                filtradas={filtered}
+                maxPontos={filterMaxPontos}
+                cotacoes={cotacoes}
+                onSelecionar={abrirDetalhe}
+              />
             ) : (
               <>
                 <div className="overflow-x-auto">
@@ -1319,7 +1358,7 @@ const Busca = () => {
                                 );
                               })}
                               <td className="px-3 py-3 text-center">
-                                <button type="button" onClick={() => setSelectedRow(row)}
+                                <button type="button" onClick={() => abrirDetalhe(row)}
                                   aria-label={`Detalhes ${row.origem} ${row.destino} ${row.data_ida}`}
                                   className="text-muted-foreground hover:text-foreground transition-colors">
                                   <Info className="h-4 w-4" />
@@ -1371,7 +1410,7 @@ const Busca = () => {
       <Footer />
 
       {selectedRow && (
-        <DetailModal row={selectedRow} onClose={() => setSelectedRow(null)} allRows={rows} cotacoes={cotacoes} />
+        <DetailModal row={selectedRow} onClose={() => setSelectedRow(null)} allRows={rows} cotacoes={cotacoes} cabineInicial={cabineModal} />
       )}
     </div>
   );
