@@ -108,3 +108,23 @@ export function gravarSalvo(
 export function sessaoDaAba(): Armazenamento | null {
   try { return window.sessionStorage; } catch { return null; }
 }
+
+// Destinos com o calendário aberto. Guardado à parte para o "Voltar" da Busca reabrir
+// o Explorar do jeito que o usuário deixou (mesmo destino com as datas visíveis).
+export const CHAVE_ABERTOS = "mt_explorar_abertos";
+const IATA = /^[A-Z]{3}$/;
+
+export function gravarAbertos(storage: Armazenamento | null | undefined, abertos: Iterable<string>) {
+  if (!storage) return;
+  try { storage.setItem(CHAVE_ABERTOS, JSON.stringify([...abertos])); } catch { /* segue sem lembrar */ }
+}
+
+/** Lê os destinos abertos; só devolve os que existem no resultado restaurado. */
+export function lerAbertos(storage: Armazenamento | null | undefined, resultado: ExplorarResponse | null): Set<string> {
+  if (!storage || !resultado) return new Set();
+  let x: unknown;
+  try { x = JSON.parse(storage.getItem(CHAVE_ABERTOS) ?? "[]"); } catch { return new Set(); }
+  if (!Array.isArray(x)) return new Set();
+  const existentes = new Set(resultado.destinos.map((d) => d.destino));
+  return new Set(x.filter((i): i is string => typeof i === "string" && IATA.test(i) && existentes.has(i)));
+}

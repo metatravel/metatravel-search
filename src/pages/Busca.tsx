@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, CalendarDays, ChevronDown, Clock, ExternalLink, Info, Search, SearchX, SlidersHorizontal, Table2, X } from "lucide-react";
+import { ArrowLeft, ArrowLeftRight, CalendarDays, ChevronDown, Clock, ExternalLink, Info, Search, SearchX, SlidersHorizontal, Table2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
@@ -11,7 +11,8 @@ import TotalBrl from "@/components/TotalBrl";
 import type { BuscaResponse, Trip } from "@/lib/api";
 import { buscarPassagens, emFila, fetchTrips, mensagemErro } from "@/lib/api";
 import { toast } from "sonner";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import { veioDoExplorar } from "@/lib/explorar";
 import { useCotacoes } from "@/lib/cotacoes";
 import type { Cotacoes } from "@/lib/cotacoes";
 import { dataISOValida, dataLocalISO } from "@/lib/datas";
@@ -851,6 +852,12 @@ const Busca = () => {
   // para que um refresh não repita a consulta (cada busca custa chamadas à fonte).
   const [searchParams, setSearchParams] = useSearchParams();
   const paramsAplicadosRef = useRef(false);
+  // Quem chega pelo calendário do Explorar ganha um "Voltar" para lá. O estado da
+  // navegação é repassado ao limpar a URL, para o botão sobreviver a um refresh.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [deExplorar] = useState(() => veioDoExplorar(location.state));
+  const estadoNav = deExplorar ? location.state : undefined;
   useEffect(() => {
     if (paramsAplicadosRef.current) return;
     const origem = (searchParams.get("origem") || "").toUpperCase();
@@ -866,10 +873,10 @@ const Busca = () => {
     const voltaValida = !dataVoltaParam || dataISOValida(dataVoltaParam);
     if (!iata.test(origem) || !iata.test(destino) || !dataISOValida(dataIdaParam) || !voltaValida) {
       toast.error("Não foi possível refazer a busca: parâmetros inválidos.");
-      setSearchParams({}, { replace: true });
+      setSearchParams({}, { replace: true, state: estadoNav });
       return;
     }
-    setSearchParams({}, { replace: true });
+    setSearchParams({}, { replace: true, state: estadoNav });
     applyRecente({
       origens: [origem],
       destinos: [destino],
@@ -1057,6 +1064,17 @@ const Busca = () => {
 
       {/* ── Main content ── */}
       <main className="flex-1 container mx-auto px-4 py-5">
+
+        {deExplorar && (
+          <button
+            type="button"
+            onClick={() => navigate("/explorar")}
+            className="mb-4 inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted transition-colors"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Voltar ao Explorar
+          </button>
+        )}
 
         {/* Loading */}
         {loading && (

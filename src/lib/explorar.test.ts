@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DestinoResumo, Oferta } from "@/lib/api";
 import {
-  diasDoDestino, estimarConsultas, montarRequest, ordenarDestinos, urlBusca, validarExplorar, type FormExplorar,
+  ESTADO_VEIO_DO_EXPLORAR, diasDoDestino, estimarConsultas, montarRequest, ordenarDestinos, urlBusca, validarExplorar, veioDoExplorar, type FormExplorar,
 } from "@/lib/explorar";
 
 function oferta(p: Partial<Oferta>): Oferta {
@@ -107,5 +107,15 @@ describe("urlBusca", () => {
   it("usa o fluxo de refazer busca do /busca", () => {
     expect(urlBusca("VCP", "LIS", "2027-03-05", "executiva"))
       .toBe("/busca?origem=VCP&destino=LIS&dataIda=2027-03-05&cabine=executiva");
+  });
+});
+
+describe("veioDoExplorar", () => {
+  it("reconhece só o estado enviado pelo calendário do Explorar", () => {
+    expect(veioDoExplorar(ESTADO_VEIO_DO_EXPLORAR)).toBe(true);
+    expect(veioDoExplorar(null)).toBe(false);
+    expect(veioDoExplorar(undefined)).toBe(false);
+    expect(veioDoExplorar("explorar")).toBe(false);
+    expect(veioDoExplorar({ de: "historico" })).toBe(false);
   });
 });

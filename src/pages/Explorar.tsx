@@ -17,11 +17,11 @@ import {
 import { useCotacoes, type Cotacoes } from "@/lib/cotacoes";
 import { formatDataBR, formatDataCurta, hojeISO, somarDias } from "@/lib/datas";
 import {
-  MAX_DESTINOS, MAX_DIAS_PERIODO, MAX_ORIGENS,
+  ESTADO_VEIO_DO_EXPLORAR, MAX_DESTINOS, MAX_DIAS_PERIODO, MAX_ORIGENS,
   diasDoDestino, diasNoPeriodo, estimarConsultas, montarRequest, ordenarDestinos, urlBusca, validarExplorar,
   type DestinoRanking, type FormExplorar, type ModoDestino,
 } from "@/lib/explorar";
-import { gravarSalvo, restaurarSalvo, sessaoDaAba } from "@/lib/explorarSalvo";
+import { gravarAbertos, gravarSalvo, lerAbertos, restaurarSalvo, sessaoDaAba } from "@/lib/explorarSalvo";
 import { formatRelativeTime, vistoHa } from "@/lib/formato";
 import { CABINES_ORDER, nomePrograma, rotuloCabine } from "@/lib/programas";
 import { cn } from "@/lib/utils";
@@ -88,7 +88,7 @@ function PainelDatas({ item, resultado, cotacoes, cidade }: {
         onSelecionar={(d) => {
           const oferta = porData.get(d.data);
           if (!oferta) return;
-          navigate(urlBusca(oferta.origem, resumo.destino, d.data, resultado.cabine));
+          navigate(urlBusca(oferta.origem, resumo.destino, d.data, resultado.cabine), { state: ESTADO_VEIO_DO_EXPLORAR });
         }}
       />
     </div>
@@ -289,7 +289,9 @@ const Explorar = () => {
   const [resultado, setResultado] = useState<ExplorarResponse | null>(salvoInicial?.resultado ?? null);
   const [estado, setEstado] = useState<Estado>(salvoInicial?.resultado ? "resultado" : "inicial");
   const [erro, setErro] = useState<{ mensagem: string; status: number } | null>(null);
-  const [expandidos, setExpandidos] = useState<Set<string>>(new Set());
+  const [expandidos, setExpandidos] = useState<Set<string>>(() => lerAbertos(sessaoDaAba(), salvoInicial?.resultado ?? null));
+  // Ao voltar da Busca, rola até o destino que estava com o calendário aberto.
+  const destinoParaRolarRef = useRef<string | null>([...expandidos][0] ?? null);
   const [listaRegioes, setListaRegioes] = useState<Regiao[] | null>(null);
   const [erroRegioes, setErroRegioes] = useState<string | null>(null);
   const [inicioCarga, setInicioCarga] = useState(0);
@@ -301,6 +303,19 @@ const Explorar = () => {
   // No celular o formulário ocupa a primeira tela: ao chegar a resposta, rola até ela.
   const rolarAteConteudoRef = useRef(false);
   const { cotacoes } = useCotacoes();
+
+  useEffect(() => { gravarAbertos(sessaoDaAba(), expandidos); }, [expandidos]);
+
+  useEffect(() => {
+    const iata = destinoParaRolarRef.current;
+    if (!iata) return;
+    destinoParaRolarRef.current = null;
+    // Tabela (desktop) e cartões (celular) coexistem no DOM; rola até o que está visível.
+    const alvo = [`datas-${iata}`, `datas-m-${iata}`]
+      .map((id) => document.getElementById(id))
+      .find((el) => el && el.offsetParent !== null);
+    alvo?.scrollIntoView({ block: "center" });
+  }, []);
 
   const hoje = hojeISO();
   const problema = validarExplorar(form, hoje);
