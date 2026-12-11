@@ -124,7 +124,7 @@ function TabelaRanking({ ranking, resultado, regiao, cotacoes, expandidos, alter
             <th className="px-4 py-3 font-semibold text-foreground">Milhas</th>
             <th className="px-4 py-3 font-semibold text-foreground">Programa</th>
             <th className="px-4 py-3 font-semibold text-foreground">Data do melhor</th>
-            <th className="px-4 py-3 font-semibold text-foreground text-center">Datas</th>
+            <th className="px-4 py-3 font-semibold text-foreground text-center" title="Dias do período com assento em milhas nesta cabine">Datas c/ assento</th>
             <th className="px-4 py-3 font-semibold text-foreground">Visto</th>
             <th className="px-3 py-3"><span className="sr-only">Expandir</span></th>
           </tr>
@@ -170,7 +170,10 @@ function TabelaRanking({ ranking, resultado, regiao, cotacoes, expandidos, alter
                       </>
                     )}
                   </td>
-                  <td className="px-4 py-3 text-center tabular-nums text-foreground">{resumo.datas_com_disponibilidade}</td>
+                  <td className="px-4 py-3 text-center tabular-nums text-foreground">
+                    {resumo.datas_com_disponibilidade}
+                    <span className="sr-only"> datas com assento</span>
+                  </td>
                   <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
                     {oferta ? formatRelativeTime(oferta.atualizado_em) : ""}
                   </td>
@@ -241,7 +244,7 @@ function CartoesRanking({ ranking, resultado, regiao, cotacoes, expandidos, alte
                   <p className="mt-2 text-xs text-muted-foreground">
                     {nomePrograma(oferta.programa)} · {formatDataCurta(oferta.data_ida)}
                     {resultado.origens.length > 1 && <> · de <span className="font-mono">{oferta.origem}</span></>}
-                    {" "}· {resumo.datas_com_disponibilidade} data{resumo.datas_com_disponibilidade !== 1 ? "s" : ""} · {vistoHa(oferta.atualizado_em)}
+                    {" "}· {resumo.datas_com_disponibilidade} data{resumo.datas_com_disponibilidade !== 1 ? "s" : ""} c/ assento · {vistoHa(oferta.atualizado_em)}
                   </p>
                 )}
               </div>
@@ -376,6 +379,8 @@ const Explorar = () => {
       rolarAteConteudoRef.current = true;
       setResultado(resp);
       setFiltro(""); // resultado novo: um filtro antigo esconderia destinos sem o usuário perceber
+      // Um destino só: o ranking tem uma linha; o que interessa é o calendário, então já abre.
+      if (resp.destinos.length === 1) setExpandidos(new Set([resp.destinos[0].destino]));
       setEstado("resultado");
       gravarSalvo(sessaoDaAba(), { form: formUsado, resultado: resp });
       if (resp.fontes_com_falha?.length) {
