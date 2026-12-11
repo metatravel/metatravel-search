@@ -25,6 +25,8 @@ export interface FormExplorar {
   dataInicio: string;
   dataFim: string;
   cabine: string;
+  /** Slugs dos programas (ex.: "latam_pass"); vazio = todos. Vai para a fonte na consulta. */
+  programas: string[];
 }
 
 export interface ProblemaForm {
@@ -87,8 +89,30 @@ export function montarRequest(f: FormExplorar): ExplorarRequest {
     data_ida: f.dataInicio,
     data_fim: f.dataFim,
     cabine: f.cabine,
-    programas: [],
+    programas: f.programas ?? [],
   };
+}
+
+/** Mesmo formato aceito pelo backend: só a-z e _, até 40 caracteres. */
+export const SLUG_PROGRAMA = /^[a-z_]{1,40}$/;
+export const MAX_PROGRAMAS = 40;
+
+/**
+ * Rótulo do seletor de programas. `null` = todos; lista vazia = nenhum marcado;
+ * 1 programa = o nome; mais = "N programas".
+ */
+export function rotuloProgramas(selecao: string[] | null, nome: (slug: string) => string): string {
+  if (selecao === null) return "Todos";
+  if (selecao.length === 0) return "Nenhum";
+  if (selecao.length === 1) return nome(selecao[0]);
+  return `${selecao.length} programas`;
+}
+
+/** Programas usados no resumo do resultado: até 3 nomes; acima disso, "N programas". Vazio = todos (nada a mostrar). */
+export function resumoProgramas(slugs: string[], nome: (slug: string) => string): string {
+  if (!slugs.length) return "";
+  if (slugs.length <= 3) return slugs.map(nome).join(", ");
+  return `${slugs.length} programas`;
 }
 
 function opcao(o: Oferta, cotacoes: Cotacoes | null) {

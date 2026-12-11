@@ -413,6 +413,23 @@ export interface ExplorarResponse {
   destinos: DestinoResumo[];
 }
 
+let _programasPromise: Promise<Programa[]> | null = null;
+
+/** Programas ativos (público). Fica em cache na aba; falha libera nova tentativa. */
+export function programasAtivos(): Promise<Programa[]> {
+  if (!_programasPromise) {
+    const p = (async () => {
+      const res = await fetch(`${API_BASE}/programas`);
+      if (!res.ok) throw new ErroApi(await lerErro(res), res.status);
+      const lista = (await res.json()) as Programa[];
+      return lista.filter((prog) => prog.ativo !== false);
+    })();
+    _programasPromise = p;
+    p.catch(() => { if (_programasPromise === p) _programasPromise = null; });
+  }
+  return _programasPromise;
+}
+
 let _regioesPromise: Promise<Regiao[]> | null = null;
 
 /** Regiões curadas (público, sem auth). Lista estática: fica em cache na aba; falha libera nova tentativa. */

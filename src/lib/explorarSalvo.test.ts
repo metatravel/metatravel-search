@@ -18,7 +18,7 @@ const oferta: Oferta = {
 
 const form: FormExplorar = {
   origens: ["GRU"], modo: "regiao", regiao: "europa", destinos: [],
-  dataInicio: "2027-03-01", dataFim: "2027-03-31", cabine: "executiva",
+  dataInicio: "2027-03-01", dataFim: "2027-03-31", cabine: "executiva", programas: [],
 };
 
 const resultado: ExplorarResponse = {
@@ -156,5 +156,27 @@ describe("taxas_informadas no conteúdo salvo", () => {
     expect(interpretarSalvo(comTaxas("false"), AGORA)).toBeNull();
     expect(interpretarSalvo(comTaxas(0), AGORA)).toBeNull();
     expect(interpretarSalvo(comTaxas(null), AGORA)).toBeNull();
+  });
+});
+
+describe("programas no formulário salvo", () => {
+  const comForm = (f: Record<string, unknown>) => JSON.stringify({ ...valido(), form: f });
+
+  it("formulário antigo, sem o campo, vira 'todos' ([])", () => {
+    const { programas: _p, ...antigo } = form;
+    const s = interpretarSalvo(comForm(antigo), AGORA);
+    expect(s).not.toBeNull();
+    expect(s?.form.programas).toEqual([]);
+  });
+
+  it("aceita lista de slugs válida", () => {
+    expect(interpretarSalvo(comForm({ ...form, programas: ["smiles", "latam_pass"] }), AGORA)?.form.programas)
+      .toEqual(["smiles", "latam_pass"]);
+  });
+
+  it("descarta lista inválida", () => {
+    for (const ruim of ["smiles", [1], ["Smiles"], ["latam-pass"], ["smiles", "smiles"], null]) {
+      expect(interpretarSalvo(comForm({ ...form, programas: ruim }), AGORA)).toBeNull();
+    }
   });
 });

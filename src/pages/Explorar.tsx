@@ -7,11 +7,12 @@ import { Skeleton } from "@/components/ui/skeleton";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import AeroportosInput from "@/components/AeroportosInput";
+import ProgramasSelect, { type OpcaoPrograma } from "@/components/ProgramasSelect";
 import AirlineLogo from "@/components/AirlineLogo";
 import CalendarioPrecos from "@/components/CalendarioPrecos";
 import TotalBrl from "@/components/TotalBrl";
 import {
-  ErroApi, explorar, mensagemErro, regioes as carregarRegioes,
+  ErroApi, explorar, mensagemErro, programasAtivos, regioes as carregarRegioes,
   type DestinoResumo, type ExplorarRequest, type ExplorarResponse, type Oferta, type Regiao,
 } from "@/lib/api";
 import { useCotacoes, type Cotacoes } from "@/lib/cotacoes";
@@ -19,11 +20,12 @@ import { formatDataBR, formatDataCurta, hojeISO, somarDias } from "@/lib/datas";
 import {
   ESTADO_VEIO_DO_EXPLORAR, MAX_DESTINOS, MAX_DIAS_PERIODO, MAX_ORIGENS,
   correspondeFiltro, diasDoDestino, diasNoPeriodo, estimarConsultas, montarRequest, ordenarDestinos, urlBusca, validarExplorar,
+  SLUG_PROGRAMA, resumoProgramas,
   type DestinoRanking, type FormExplorar, type ModoDestino,
 } from "@/lib/explorar";
 import { gravarAbertos, gravarSalvo, lerAbertos, restaurarSalvo, sessaoDaAba } from "@/lib/explorarSalvo";
 import { formatRelativeTime, vistoHa } from "@/lib/formato";
-import { CABINES_ORDER, nomePrograma, rotuloCabine } from "@/lib/programas";
+import { CABINES_ORDER, PROGRAM_NAMES, nomePrograma, rotuloCabine } from "@/lib/programas";
 import { cn } from "@/lib/utils";
 
 // ─── Persistência leve (por aba) ─────────────────────────────────────────────
@@ -31,7 +33,7 @@ import { cn } from "@/lib/utils";
 // na tela. A leitura valida versão, idade e formato (ver lib/explorarSalvo) e descarta o que não serve.
 
 const FORM_VAZIO: FormExplorar = {
-  origens: [], modo: "regiao", regiao: "", destinos: [], dataInicio: "", dataFim: "", cabine: "economica",
+  origens: [], modo: "regiao", regiao: "", destinos: [], dataInicio: "", dataFim: "", cabine: "economica", programas: [],
 };
 
 const CAMPO = "border border-border rounded-lg px-3 text-sm bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-ring h-[38px]";
@@ -300,6 +302,17 @@ const Explorar = () => {
   const [expandidos, setExpandidos] = useState<Set<string>>(() => lerAbertos(sessaoDaAba(), salvoInicial?.resultado ?? null));
   // Ao voltar da Busca, rola até o destino que estava com o calendário aberto.
   const destinoParaRolarRef = useRef<string | null>([...expandidos][0] ?? null);
+  // Programas: null = todos; [] = nenhum marcado (pede ao menos um); lista = só esses.
+  const [selecaoProgramas, setSelecaoProgramas] = useState<string[] | null>(
+    () => (salvoInicial?.form.programas.length ? salvoInicial.form.programas : null),
+  );
+  // Programas do resultado na tela (do formulário que o gerou), para o resumo.
+  const [programasDoResultado, setProgramasDoResultado] = useState<string[]>(
+    () => (salvoInicial?.resultado ? salvoInicial.form.programas : []),
+  );
+  const [listaProgramas, setListaProgramas] = useState<OpcaoPrograma[]>([]);
+  const [carregandoProgramas, setCarregandoProgramas] = useState(true);
+  const [erroProgramas, setErroProgramas] = useState<string | null>(null);
   const [listaRegioes, setListaRegioes] = useState<Regiao[] | null>(null);
   const [erroRegioes, setErroRegioes] = useState<string | null>(null);
   const [inicioCarga, setInicioCarga] = useState(0);
@@ -326,7 +339,11 @@ const Explorar = () => {
   }, []);
 
   const hoje = hojeISO();
-  const problema = validarExplorar(form, hoje);
+  const problema = validarExplorar(form, hoje)
+    ?? (selecaoProgramas !== null && selecaoProgramas.length === 0
+      ? { mensagem: "Escolha ao menos um programa ou marque “Todos”.", tipo: "invalido" as const }
+      : null);
+  const nomeDoPrograma = (slug: string) => listaProgramas.find((p) => p.slug === slug)?.nome ?? nomePrograma(slug);
   const regiaoForm = listaRegioes?.find((r) => r.slug === form.regiao);
   const nDestinosForm = form.modo === "regiao"
     ? (regiaoForm?.aeroportos.filter((a) => !form.origens.includes(a.iata)).length ?? 0)
@@ -341,6 +358,21 @@ const Explorar = () => {
       .catch((err: unknown) => setErroRegioes(mensagemErro(err, "Não foi possível carregar as regiões.")));
   }, []);
   useEffect(() => { carregarListaRegioes(); }, [carregarListaRegioes]);
+
+  const carregarListaProgramas = useCallback(() => {
+    setErroProgramas(null);
+    setCarregandoProgramas(true);
+    programasAtivos()
+      .then((lista) => setListaProgramas(
+        lista
+          .filter((p) => SLUG_PROGRAMA.test(p.slug)) // mesmo formato que o backend aceita
+          .map((p) => ({ slug: p.slug, nome: PROGRAM_NAMES[p.slug] || p.nome || p.slug }))
+          .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR")),
+      ))
+      .catch((err: unknown) => setErroProgramas(mensagemErro(err, "Não foi possível carregar os programas.")))
+      .finally(() => setCarregandoProgramas(false));
+  }, []);
+  useEffect(() => { carregarListaProgramas(); }, [carregarListaProgramas]);
 
   // Cancela a consulta em andamento se o usuário sair da tela.
   useEffect(() => () => abortRef.current?.abort(), []);
@@ -378,6 +410,7 @@ const Explorar = () => {
       if (controller.signal.aborted) return;
       rolarAteConteudoRef.current = true;
       setResultado(resp);
+      setProgramasDoResultado(formUsado.programas ?? []);
       setFiltro(""); // resultado novo: um filtro antigo esconderia destinos sem o usuário perceber
       // Um destino só: o ranking tem uma linha; o que interessa é o calendário, então já abre.
       if (resp.destinos.length === 1) setExpandidos(new Set([resp.destinos[0].destino]));
@@ -595,11 +628,23 @@ const Explorar = () => {
               </select>
             </div>
 
+            <ProgramasSelect
+              id="explorar-programas"
+              label="Programas"
+              opcoes={listaProgramas}
+              carregando={carregandoProgramas}
+              erro={erroProgramas}
+              onTentarNovamente={carregarListaProgramas}
+              selecao={selecaoProgramas}
+              onChange={(sel) => { setSelecaoProgramas(sel); atualizar({ programas: sel ?? [] }); }}
+              className="lg:w-44 lg:shrink-0"
+            />
+
             <Button
               type="submit"
               disabled={!!problema || estado === "carregando"}
               title={problema?.mensagem}
-              className="h-[38px] bg-blue-600 hover:bg-blue-700 text-white gap-2 self-end sm:col-span-2 lg:shrink-0"
+              className="h-[38px] bg-blue-600 hover:bg-blue-700 text-white gap-2 self-end lg:shrink-0"
             >
               <Compass className="h-4 w-4" />
               Explorar
@@ -705,6 +750,11 @@ const Explorar = () => {
                 <span className="block sm:inline">
                   <span className="font-mono">{resultado.origens.join(", ")}</span> → {resultado.regiao ? (regiaoResultado?.nome ?? resultado.regiao) : <span className="font-mono">{resultado.destinos_consultados.join(", ")}</span>}
                   {" "}· {periodoResultado} · {rotuloCabine(resultado.cabine)}
+                  {programasDoResultado.length > 0 && (
+                    <span title={programasDoResultado.map(nomeDoPrograma).join(", ")}>
+                      {" "}· {resumoProgramas(programasDoResultado, nomeDoPrograma)}
+                    </span>
+                  )}
                 </span>
                 {resultado.cache_hit && <span className="ml-1.5 text-xs bg-muted px-1.5 py-0.5 rounded">cache</span>}
               </p>
@@ -740,7 +790,9 @@ const Explorar = () => {
                 <p className="text-foreground font-medium">Nenhum destino com disponibilidade</p>
                 <p className="text-muted-foreground text-sm mt-1 max-w-lg mx-auto">
                   Nenhum dos {resultado.destinos_consultados.length} destinos consultados teve assento em milhas na
-                  {" "}{rotuloCabine(resultado.cabine).toLowerCase()} entre {periodoResultado.replace(" a ", " e ")}.
+                  {" "}{rotuloCabine(resultado.cabine).toLowerCase()}
+                  {programasDoResultado.length > 0 && ` (${resumoProgramas(programasDoResultado, nomeDoPrograma)})`}
+                  {" "}entre {periodoResultado.replace(" a ", " e ")}.
                 </p>
                 <p className="text-muted-foreground text-sm mt-1 max-w-lg mx-auto">
                   Tente ampliar o período, escolher outra região ou incluir mais destinos.

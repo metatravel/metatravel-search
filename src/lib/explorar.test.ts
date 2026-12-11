@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DestinoResumo, Oferta } from "@/lib/api";
 import {
-  ESTADO_VEIO_DO_EXPLORAR, correspondeFiltro, diasDoDestino, estimarConsultas, montarRequest, ordenarDestinos, urlBusca, validarExplorar, veioDoExplorar, type FormExplorar,
+  ESTADO_VEIO_DO_EXPLORAR, correspondeFiltro, diasDoDestino, estimarConsultas, montarRequest, ordenarDestinos, urlBusca, validarExplorar, veioDoExplorar, resumoProgramas, rotuloProgramas, type FormExplorar,
 } from "@/lib/explorar";
 
 function oferta(p: Partial<Oferta>): Oferta {
@@ -28,7 +28,7 @@ function destino(iata: string, ofertas: Oferta[]): DestinoResumo {
 
 const base: FormExplorar = {
   origens: ["GRU"], modo: "regiao", regiao: "europa", destinos: [],
-  dataInicio: "2027-03-01", dataFim: "2027-04-30", cabine: "executiva",
+  dataInicio: "2027-03-01", dataFim: "2027-04-30", cabine: "executiva", programas: [],
 };
 const HOJE = "2027-01-10";
 
@@ -170,5 +170,27 @@ describe("correspondeFiltro (filtro do ranking)", () => {
   it("vazio ou só vírgulas deixa passar tudo", () => {
     expect(correspondeFiltro(lax, "")).toBe(true);
     expect(correspondeFiltro(lax, " , ")).toBe(true);
+  });
+});
+
+describe("filtro por programa", () => {
+  const nome = (s: string) => ({ smiles: "Smiles", latam_pass: "LATAM Pass", azul: "Azul", tap: "TAP" }[s] ?? s);
+
+  it("montarRequest envia os programas (vazio = todos)", () => {
+    expect(montarRequest(base).programas).toEqual([]);
+    expect(montarRequest({ ...base, programas: ["smiles", "latam_pass"] }).programas).toEqual(["smiles", "latam_pass"]);
+  });
+
+  it("rótulo do seletor: Todos, Nenhum, o nome ou N programas", () => {
+    expect(rotuloProgramas(null, nome)).toBe("Todos");
+    expect(rotuloProgramas([], nome)).toBe("Nenhum");
+    expect(rotuloProgramas(["latam_pass"], nome)).toBe("LATAM Pass");
+    expect(rotuloProgramas(["smiles", "latam_pass"], nome)).toBe("2 programas");
+  });
+
+  it("resumo do resultado: até 3 nomes, depois a contagem; todos = vazio", () => {
+    expect(resumoProgramas([], nome)).toBe("");
+    expect(resumoProgramas(["smiles", "latam_pass"], nome)).toBe("Smiles, LATAM Pass");
+    expect(resumoProgramas(["smiles", "latam_pass", "azul", "tap"], nome)).toBe("4 programas");
   });
 });

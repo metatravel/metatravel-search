@@ -1,7 +1,7 @@
 // Último resultado do Explorar guardado na aba (sessionStorage), com validação na leitura:
 // o conteúdo pode ser de uma versão antiga da tela, estar incompleto ou corrompido.
 import type { DestinoResumo, ExplorarResponse, MelhorPorData, Oferta } from "@/lib/api";
-import type { FormExplorar } from "@/lib/explorar";
+import { MAX_PROGRAMAS, SLUG_PROGRAMA, type FormExplorar } from "@/lib/explorar";
 
 export const CHAVE_SALVO = "mt_explorar_ultimo";
 export const VERSAO_SALVO = 1;
@@ -62,11 +62,19 @@ export function respostaValida(x: unknown): x is ExplorarResponse {
     && Array.isArray(x.destinos) && x.destinos.every(destinoValido);
 }
 
+/** `programas` é opcional (formulários salvos antes do filtro não têm); quando vem, slugs válidos e sem repetidos. */
+function programasValidos(x: unknown): boolean {
+  if (x === undefined) return true;
+  return ehListaDeTexto(x) && x.length <= MAX_PROGRAMAS && x.every((s) => SLUG_PROGRAMA.test(s))
+    && new Set(x).size === x.length;
+}
+
 export function formValido(x: unknown): x is FormExplorar {
   if (!ehObjeto(x)) return false;
   return ehListaDeTexto(x.origens) && (x.modo === "regiao" || x.modo === "destinos")
     && ehTexto(x.regiao) && ehListaDeTexto(x.destinos)
-    && ehTexto(x.dataInicio) && ehTexto(x.dataFim) && ehTexto(x.cabine);
+    && ehTexto(x.dataInicio) && ehTexto(x.dataFim) && ehTexto(x.cabine)
+    && programasValidos(x.programas);
 }
 
 /** Valida o texto guardado. Devolve null para JSON quebrado, versão antiga, vencido ou incompleto. */
@@ -80,7 +88,8 @@ export function interpretarSalvo(raw: string | null, agora: number): Salvo | nul
   if (idade < 0 || idade > VALIDADE_SALVO_MS) return null;
   if (!formValido(x.form)) return null;
   if (x.resultado !== null && !respostaValida(x.resultado)) return null;
-  return { v: VERSAO_SALVO, form: x.form, resultado: x.resultado as ExplorarResponse | null, salvoEm: x.salvoEm };
+  const form: FormExplorar = { ...x.form, programas: x.form.programas ?? [] };
+  return { v: VERSAO_SALVO, form, resultado: x.resultado as ExplorarResponse | null, salvoEm: x.salvoEm };
 }
 
 /** Lê e valida; se o que estava guardado não serve, apaga a chave. Storage indisponível = nada salvo. */
