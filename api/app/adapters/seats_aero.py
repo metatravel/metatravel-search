@@ -503,9 +503,16 @@ class SeatsAeroAdapter(BaseAdapter):
                             ]
                             primary_link = next((bl.link for bl in booking_links if bl.primary), None)
                             if inner:
+                                # /trips/{id} devolve voos de TODAS as cabines da disponibilidade
+                                # (ex.: o mesmo LA8186 em economy e business). Só entram os da
+                                # cabine pedida; sem campo Cabin, o voo é mantido.
+                                da_cabine = [
+                                    f for f in inner
+                                    if isinstance(f, dict) and _trip_da_cabine(f, cabin_en)
+                                ]
                                 return [
                                     _parse_trip_detail(f, avail, cabine, i, booking_links, raw_carriers, primary_link)
-                                    for i, f in enumerate(inner)
+                                    for i, f in enumerate(da_cabine)
                                 ]
                     except Exception as exc:
                         print(f"[trips] /trips/{avail_item['ID']} erro: {exc}")
@@ -522,8 +529,7 @@ class SeatsAeroAdapter(BaseAdapter):
                     )]
 
                 results = await asyncio.gather(*[fetch_trips_detail(it) for it in available])
-                trips: list[Trip] = [t for group in results for t in group]
-                return trips
+                return _ordenar_sem_repetidos([t for group in results for t in group])
         except httpx.TimeoutException as exc:
             raise FonteTimeout() from exc
         except httpx.HTTPStatusError as exc:
@@ -603,6 +609,47 @@ def _parse_avail_item(item: dict, cabine: str, origem: str, destino: str, progra
     }
 
 
+def _trip_da_cabine(flight: dict, cabin_en: str) -> bool:
+    """O voo é da cabine pedida? (Cabin do /trips: economy | premium | business | first)."""
+    cab = flight.get("Cabin")
+    if not cab or not isinstance(cab, str):
+        return True
+    return cab.strip().lower() == cabin_en
+
+
+def _int_ou(valor: object, padrao: Optional[int]) -> Optional[int]:
+    """Inteiro do campo da fonte (pode vir como texto); ausente ou inválido → padrão."""
+    if valor is None or isinstance(valor, bool):
+        return padrao
+    try:
+        return int(str(valor).strip())
+    except (TypeError, ValueError):
+        return padrao
+
+
+def _ordenar_sem_repetidos(trips: list[Trip]) -> list[Trip]:
+    """
+    Mais barato primeiro (milhas, depois taxa, depois horário de partida) e sem
+    repetidos: o mesmo itinerário (voos + partida) com o mesmo preço aparece uma vez.
+    """
+    vistos: set[tuple] = set()
+    unicos: list[Trip] = []
+    for t in trips:
+        voos = tuple(s.numero_voo or "" for s in t.segmentos)
+        partida = t.segmentos[0].partida if t.segmentos else None
+        chave = (voos, partida, t.cabine, t.milhas, round(t.taxas_valor, 2), t.taxas_moeda) if voos else (t.id,)
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        unicos.append(t)
+
+    def _ordem(t: Trip) -> tuple:
+        partida = (t.segmentos[0].partida if t.segmentos else None) or "99:99"
+        return (t.milhas, t.taxas_valor, partida)
+
+    return sorted(unicos, key=_ordem)
+
+
 def _iso_to_hhmm(iso: Optional[str]) -> Optional[str]:
     """Extrai HH:MM de um datetime ISO 8601 (ex: '2026-05-21T23:45:00Z' → '23:45')."""
     if not iso:
@@ -652,7 +699,19 @@ def _parse_trip_detail(
             escala=i < len(raw_segs) - 1,
         ))
 
-    paradas = max(0, len(segs) - 1)
+    paradas = _int_ou(flight.get("Stops"), None)
+    if paradas is None or paradas < 0:
+        paradas = max(0, len(segs) - 1)
+
+    # Preço, taxa e assentos são DESTE voo. A disponibilidade (/search) só traz o
+    # menor valor do dia; copiar esse valor para todos os voos era o bug que mostrava
+    # todos os voos da LATAM a 40.7k quando só um custava isso.
+    milhas = _int_ou(flight.get("MileageCost"), avail["milhas"]) or 0
+    taxas_centavos = _int_ou(flight.get("TotalTaxes"), None)
+    taxas_valor = taxas_centavos / 100 if taxas_centavos is not None else avail["taxas_valor"]
+    taxas_moeda = flight.get("TaxesCurrency") or avail["taxas_moeda"]
+    assentos = _int_ou(flight.get("RemainingSeats"), avail["assentos"])
+
     # Duração total = soma dos segmentos + layovers
     total_dur = avail.get("duracao_minutos") or flight.get("TotalDuration")
     if not total_dur and segs:
@@ -675,14 +734,14 @@ def _parse_trip_detail(
         destino=avail["destino"],
         data=avail["data"],
         cabine=cabine,
-        milhas=avail["milhas"],
-        taxas_valor=avail["taxas_valor"],
-        taxas_moeda=avail["taxas_moeda"],
+        milhas=milhas,
+        taxas_valor=taxas_valor,
+        taxas_moeda=taxas_moeda,
         paradas=paradas,
         direto=paradas == 0,
         duracao_minutos=int(total_dur) if total_dur else None,
         segmentos=segs,
-        assentos=avail["assentos"],
+        assentos=assentos,
         airlines=airlines,
         distancia_milhas=int(dist) if dist else None,
         link_reserva=primary_link or flight.get("URL") or avail["link_reserva"],

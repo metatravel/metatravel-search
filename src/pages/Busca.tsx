@@ -18,7 +18,7 @@ import { dataISOValida, dataLocalISO } from "@/lib/datas";
 import { formatMilhas, formatRelativeTime } from "@/lib/formato";
 import { groupOfertas, type ResultRow } from "@/lib/ofertas";
 import { CABINE_LABELS, CABINES_ORDER, PROGRAM_IATA, PROGRAM_NAMES, type Cabine } from "@/lib/programas";
-import { computeTotalBrl, formatBRL } from "@/lib/valor";
+import { computeTotalBrl, formatBRL, valorDoVoo } from "@/lib/valor";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -154,6 +154,8 @@ function TripCard({
     : null;
 
   const currentRowInfo = findRow(programa)?.cabines[activeCabine] ?? null;
+  // Total em R$ DESTE voo (milhas e taxa do voo × milheiro do programa), não o mínimo do dia da linha.
+  const valorVoo = currentRowInfo ? valorDoVoo(trip, currentRowInfo) : null;
 
   return (
     <div className="border-b border-border last:border-0">
@@ -210,11 +212,11 @@ function TripCard({
         <div className="flex-shrink-0 text-right space-y-0.5 min-w-[96px]">
           <p className="font-bold text-sm text-foreground">{formatMilhas(trip.milhas)}</p>
           {taxasStr && <p className="text-xs text-muted-foreground">+ {taxasStr}</p>}
-          {currentRowInfo?.custo_total_brl != null && (
-            <div className="text-sm"><TotalBrl info={currentRowInfo} cotacoes={cotacoes} /></div>
+          {valorVoo?.custo_total_brl != null && (
+            <div className="text-sm"><TotalBrl info={valorVoo} cotacoes={cotacoes} /></div>
           )}
           {trip.assentos != null && (
-            <p className="text-xs text-muted-foreground">T, {trip.assentos} assento{trip.assentos !== 1 ? "s" : ""}</p>
+            <p className="text-xs text-muted-foreground">{trip.assentos} assento{trip.assentos !== 1 ? "s" : ""}</p>
           )}
           <span className={`inline-block text-xs font-semibold px-2 py-0.5 rounded text-white ${isDireto ? "bg-green-600" : "bg-blue-500"}`}>
             {isDireto ? "Direto" : "Conexão"}

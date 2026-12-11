@@ -1,0 +1,122 @@
+"""
+Detalhe de voos (GET /api/trips via seats.aero /trips/{id}).
+
+Formato baseado numa resposta real do seats.aero (GRU→MCO 2027-02-01, LATAM):
+cada voo do /trips tem o PRÓPRIO MileageCost/TotalTaxes/RemainingSeats/Cabin,
+e a resposta mistura cabines. A disponibilidade do /search só traz o menor
+valor do dia (40.715), que antes era copiado para todos os voos.
+"""
+import asyncio
+
+import httpx
+
+from tests.test_explorar import _Resp, cache  # noqa: F401 — fixture
+from app.adapters import seats_aero
+from app.config import settings
+
+_AVAIL = {
+    "ID": "avail-1", "Date": "2027-02-01", "Source": "latam",
+    "YAvailable": True, "YMileageCost": "40715", "YTotalTaxes": 17428, "TaxesCurrency": "BRL",
+    "YDirect": True, "YRemainingSeats": 9,
+    "JAvailable": True, "JMileageCost": "222082", "JTotalTaxes": 17428, "JDirect": True, "JRemainingSeats": 7,
+    "Route": {"OriginAirport": "GRU", "DestinationAirport": "MCO", "Source": "latam"},
+}
+
+
+def _seg(voo, parte, chega, cabine="economy", origem="GRU", destino="MCO"):
+    return {"FlightNumber": voo, "OriginAirport": origem, "DestinationAirport": destino,
+            "DepartsAt": f"2027-02-01T{parte}:00Z", "ArrivesAt": f"2027-02-02T{chega}:00Z",
+            "Cabin": cabine, "FareClass": "", "Duration": 300, "Distance": 1000}
+
+
+def _trip(ident, milhas, taxas, segs, cabine="economy", paradas=None, assentos=9):
+    return {"ID": ident, "Cabin": cabine, "MileageCost": milhas, "TotalTaxes": taxas,
+            "TaxesCurrency": "BRL", "RemainingSeats": assentos,
+            "Stops": paradas if paradas is not None else len(segs) - 1,
+            "AvailabilitySegments": segs}
+
+
+_TRIPS = {
+    "data": [
+        _trip("t-2paradas", 127919, 20611, [_seg("LA8190", "23:00", "02:00"), _seg("LA6690", "04:00", "06:00"),
+                                             _seg("LA6533", "08:00", "11:40")]),
+        _trip("t-direto-eco", 142132, 17428, [_seg("LA8186", "11:55", "18:45")]),
+        _trip("t-direto-exec", 222082, 17428, [_seg("LA8186", "11:55", "18:45", cabine="business")],
+              cabine="business", assentos=7),
+        _trip("t-promo", 40715, 17428, [_seg("LA8212", "23:55", "05:00"), _seg("LA4406", "07:00", "13:15")]),
+        # Repetido: mesmo itinerário e mesmo preço com outro ID
+        _trip("t-promo-dup", 40715, 17428, [_seg("LA8212", "23:55", "05:00"), _seg("LA4406", "07:00", "13:15")]),
+        _trip("t-texto", "127919", "23794", [_seg("LA8190", "23:00", "02:00"), _seg("LA6513", "04:00", "11:40")]),
+    ],
+    "booking_links": [{"label": "LATAM Pass", "link": "https://latam.example/reservar", "primary": True}],
+    "carriers": {"LA": "LATAM"},
+}
+
+
+def _mock(monkeypatch, trips=_TRIPS):
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+
+    async def _get(self, url, params=None, headers=None):
+        if url.endswith("/search"):
+            return _Resp({"data": [_AVAIL], "hasMore": False}, cota="981")
+        return _Resp(trips, cota="980")
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+
+
+def _detalhar(cabine="economica"):
+    return asyncio.run(seats_aero.SeatsAeroAdapter().detalhar_voos("GRU", "MCO", "2027-02-01", cabine, "latam_pass"))
+
+
+def test_cada_voo_tem_o_proprio_preco_e_nao_o_minimo_do_dia(cache, monkeypatch):
+    _mock(monkeypatch)
+    trips = _detalhar()
+    precos = {t.segmentos[0].numero_voo + "/" + str(len(t.segmentos)): (t.milhas, t.taxas_valor) for t in trips}
+    assert precos["LA8212/2"] == (40715, 174.28)
+    assert precos["LA8186/1"] == (142132, 174.28)
+    assert precos["LA8190/3"] == (127919, 206.11)
+    # Só o promo custa 40.715
+    assert sum(1 for t in trips if t.milhas == 40715) == 1
+
+
+def test_filtra_a_cabine_pedida(cache, monkeypatch):
+    _mock(monkeypatch)
+    eco = _detalhar("economica")
+    assert all(t.milhas != 222082 for t in eco)
+    assert sum(1 for t in eco if t.segmentos[0].numero_voo == "LA8186") == 1
+    exe = _detalhar("executiva")
+    assert [(t.segmentos[0].numero_voo, t.milhas, t.assentos) for t in exe] == [("LA8186", 222082, 7)]
+
+
+def test_ordena_do_mais_barato_e_remove_repetidos(cache, monkeypatch):
+    _mock(monkeypatch)
+    trips = _detalhar()
+    assert [t.milhas for t in trips] == sorted(t.milhas for t in trips)
+    assert trips[0].milhas == 40715 and trips[0].segmentos[0].partida == "23:55"
+    assert len(trips) == 4  # promo (sem o repetido), 2 de 127.919 com taxas diferentes, direto 142.132
+    # Empate em milhas: a taxa menor vem antes
+    dois = [t for t in trips if t.milhas == 127919]
+    assert [t.taxas_valor for t in dois] == [206.11, 237.94]
+
+
+def test_campos_em_texto_e_paradas_do_voo(cache, monkeypatch):
+    _mock(monkeypatch)
+    trips = _detalhar()
+    texto = next(t for t in trips if t.taxas_valor == 237.94)
+    assert texto.milhas == 127919 and texto.paradas == 1 and not texto.direto
+    promo = trips[0]
+    assert promo.paradas == 1 and promo.assentos == 9 and promo.link_reserva == "https://latam.example/reservar"
+
+
+def test_sem_preco_no_voo_cai_no_valor_da_disponibilidade(cache, monkeypatch):
+    sem_preco = {"data": [{"ID": "x", "Cabin": "economy", "AvailabilitySegments": [_seg("LA1", "10:00", "20:00")]}]}
+    _mock(monkeypatch, sem_preco)
+    [t] = _detalhar()
+    assert (t.milhas, t.taxas_valor, t.taxas_moeda, t.assentos) == (40715, 174.28, "BRL", 9)
+
+
+def test_so_outra_cabine_no_trips_devolve_vazio_e_nao_o_fallback(cache, monkeypatch):
+    so_exec = {"data": [_trip("e", 222082, 17428, [_seg("LA8186", "11:55", "18:45", cabine="business")],
+                              cabine="business")]}
+    _mock(monkeypatch, so_exec)
+    assert _detalhar("economica") == []
