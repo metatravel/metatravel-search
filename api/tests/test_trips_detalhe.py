@@ -276,3 +276,13 @@ def test_modelos_de_link_iguais_aos_do_seats_aero():
             assert L(slug, "GRU", "MIA", d1, cab).startswith("https://")
     # Todo programa mapeado tem modelo de link
     assert set(seats_aero.SOURCE_SLUG_MAP.values()) <= set(seats_aero._BOOKING_LINKS)
+
+
+def test_links_genericos_sem_paginas_404():
+    """Singapore, TAP e Azul apontam para páginas que abrem (as antigas davam 404)."""
+    L = seats_aero._BOOKING_LINKS
+    assert L["singapore"] == "https://www.singaporeair.com/en_UK/br/home/"
+    assert L["tap"] == "https://www.flytap.com/pt_br/passagens-milhas"
+    assert L["azul"] == "https://www.voeazul.com.br/br/pt/home"
+    for antigo in ("plan-travel/book-a-flight", "miles-points/use-miles", "tudo-azul/compra-com-pontos"):
+        assert not any(antigo in v for v in L.values())

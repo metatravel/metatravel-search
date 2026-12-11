@@ -99,8 +99,11 @@ _BOOKING_LINKS: dict[str, str] = {
     # manda só a home. Este abre a seleção de voos já com rota/data/cabine e resgate
     # habilitado (Avios aparecem com login no Privilege Club). Verificado em 2026-12-11.
     "avios_qatar":   "https://www.qatarairways.com/app/booking/flight-selection?widget=QR&searchType=F&addTaxToFare=Y&minPurTime=0&selLang=en&tripType=O&fromStation={o}&toStation={d}&departing={dt}&bookingClass={qr_cls}&adults=1&children=0&infants=0&ofw=0&teenager=0&flexibleDate=off&allowRedemption=Y",
-    "singapore":     "https://www.singaporeair.com/en_UK/us/plan-travel/book-a-flight/",
-    "tap":           "https://www.flytap.com/en-pt/miles-points/use-miles",
+    # Singapore, TAP e Azul: as páginas antigas davam 404 (conferido em 2026-12-11) e
+    # nenhum link direto para a busca funcionou. Singapore abre a home com "Redeem Flights";
+    # TAP abre a busca já em "Pagar com milhas"; Azul abre a home com a busca.
+    "singapore":     "https://www.singaporeair.com/en_UK/br/home/",
+    "tap":           "https://www.flytap.com/pt_br/passagens-milhas",
     "turkish":       "https://www.turkishairlines.com/en-int/miles-and-smiles/book-award-tickets",
     "delta":         "https://www.delta.com/flightsearch/search?action=findFlights&awardTravel=true&cabinFareClass={dl_cab}&deltaOnly=off&deltaOnlySearch=false&departureDate={mdy_enc}&destinationCity={d}&forceMiles=true&go=Find+Flights&originCity={o}&passengerInfo=ADT%3A1&priceSchedule=price&returnDate=&searchByCabin=true&tripType=ONE_WAY",
     "united":        "https://www.united.com/en/us/fsr/choose-flights?f={o}&t={d}&d={dt}&sc=7&st=bestmatches&cbm=-1&cbm2=-1&ft=0&cp=0&tt=1&at=1&rm=1&act=0&px=1&taxng=1&clm=7&tqp=A",
@@ -108,7 +111,7 @@ _BOOKING_LINKS: dict[str, str] = {
     # Formato novo da Smiles (o antigo /compra/passagem/resultado cai em "página não existe").
     # departureDate em milissegundos (meio-dia UTC da data); searchType=congenere traz GOL e parceiras.
     "smiles":        "https://www.smiles.com.br/mfe/emissao-passagem/?adults=1&cabin=ALL&children=0&departureDate={ms}&infants=0&isElegible=false&isFlexibleDateChecked=false&returnDate=&searchType=congenere&segments=1&tripType=2&originAirport={o}&originCity=&originCountry=&originAirportIsAny=false&destinationAirport={d}&destinCity=&destinCountry=&destinAirportIsAny=false&novo-resultado-voos=true",
-    "azul":          "https://www.voeazul.com.br/tudo-azul/compra-com-pontos",
+    "azul":          "https://www.voeazul.com.br/br/pt/home",
     "latam_pass":    "https://www.latamairlines.com/br/pt/oferta-voos?adt=1&cabin={la_cab}&chd=0&destination={d}&inf=0&origin={o}&outbound={dt}T12%3A00%3A00.000Z&redemption=true&sort=RECOMMENDED&trip=OW",
     "livelo":        "https://www.livelo.com.br/viagens/passagens",
     # Programas que o seats.aero passou a devolver (vistos em 2026-12-11)
