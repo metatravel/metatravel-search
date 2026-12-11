@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import Modal from "@/components/Modal";
+import AvisoReserva from "@/components/AvisoReserva";
 import AeroportosInput from "@/components/AeroportosInput";
 import AirlineLogo from "@/components/AirlineLogo";
 import MelhorPreco from "@/components/MelhorPreco";
@@ -344,6 +345,8 @@ function TripCard({
                     {cleanLabel}
                     {bl.primary && <span className="ml-1.5 text-[10px] text-blue-500 font-normal">· principal</span>}
                   </span>
+                  {/* No modal do próprio programa o aviso já está no topo */}
+                  {!mesmoPrograma && <AvisoReserva programa={slug} compacto />}
                   {isPending ? (
                     <div className="mt-0.5"><span className="inline-block w-3 h-3 border border-muted-foreground/30 border-t-muted-foreground rounded-full animate-spin" /></div>
                   ) : hasData ? (
@@ -425,6 +428,7 @@ function DetailModal({
           ) : (
             <p className="text-sm text-muted-foreground mt-1.5">via {nome}</p>
           )}
+          <AvisoReserva programa={row.programa} />
         </div>
         <div className="flex border-b border-border flex-shrink-0">
           {CABINES_ORDER.map((c) => {

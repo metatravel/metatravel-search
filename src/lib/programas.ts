@@ -48,3 +48,21 @@ export function nomePrograma(slug: string): string {
 export function rotuloCabine(cabine: string): string {
   return CABINE_LABELS[cabine as Cabine] ?? cabine;
 }
+
+/**
+ * Avisos sobre o site de reserva do programa, mostrados junto dos links "Reservar via…".
+ * Alaska (Atmos Rewards): o alaskaair.com bloqueia acessos de fora dos EUA (HTTP 406,
+ * página "Looks like we hit some turbulence"), inclusive a home; verificado em 2026-12-11.
+ */
+export const AVISO_RESERVA: Record<string, { completo: string; curto: string }> = {
+  alaska: {
+    completo: "O site da Alaska costuma bloquear acessos do Brasil (erro \"turbulence\"). Use VPN com saída nos EUA para abrir a reserva.",
+    curto: "Site bloqueia o Brasil: use VPN dos EUA.",
+  },
+};
+
+export function avisoReserva(slug: string | null | undefined, curto = false): string | null {
+  const aviso = slug ? AVISO_RESERVA[slug] : undefined;
+  if (!aviso) return null;
+  return curto ? aviso.curto : aviso.completo;
+}
