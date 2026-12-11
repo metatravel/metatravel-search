@@ -45,9 +45,11 @@ def _headers(role: str = "cotador", sub: Optional[str] = None) -> dict:
 
 
 def _of(destino: str, dia: date, programa: str = "smiles", milhas: int = 10000,
-        origem: str = "GRU", taxas: str = "100", custo: Optional[str] = None) -> Oferta:
+        origem: str = "GRU", taxas: str = "100", custo: Optional[str] = None,
+        taxas_informadas: bool = True) -> Oferta:
     o = Oferta(origem=origem, destino=destino, data_ida=dia, cia_aerea="XX", cabine=Cabine.EXECUTIVA,
-               programa=programa, milhas=milhas, taxas_moeda="BRL", taxas_valor=Decimal(taxas), fonte="fake")
+               programa=programa, milhas=milhas, taxas_moeda="BRL", taxas_valor=Decimal(taxas), fonte="fake",
+               taxas_informadas=taxas_informadas)
     if custo is not None:
         o.custo_total_brl = Decimal(custo)
     return o
@@ -447,6 +449,47 @@ def test_agregacao_e_ordenacao():
     cdg = resumos[3]
     assert cdg.melhor is None  # nenhuma oferta com valor em R$
     assert [p.melhor.milhas for p in cdg.por_data] == [20000, 40000]
+
+
+def _livelo(destino: str, dia: date, custo: str, milhas: int = 60000) -> Oferta:
+    """Livelo no seats.aero: taxa zerada e não informada; o custo em R$ é só a passagem."""
+    return _of(destino, dia, programa="livelo", milhas=milhas, taxas="0", custo=custo, taxas_informadas=False)
+
+
+def test_livelo_parcial_mais_barata_nao_vence_completa_na_mesma_data():
+    ofertas = [
+        _livelo("MCO", D0, custo="900"),
+        _of("MCO", D0, custo="1192", milhas=70000, programa="latam_pass"),
+    ]
+    (mco,) = svc.resumir(ofertas)
+    assert mco.por_data[0].melhor.programa == "latam_pass"
+    assert mco.melhor.programa == "latam_pass" and mco.melhor.custo_total_brl == Decimal("1192")
+
+
+def test_parcial_so_e_o_melhor_quando_nao_ha_completo():
+    d1, d2 = D0, D0 + timedelta(days=1)
+    ofertas = [
+        _livelo("MCO", d1, custo="700"),                      # só parcial nesta data → é o melhor dela
+        _of("MCO", d2, custo="1500", programa="latam_pass"),  # completo mais caro vence no destino
+        _of("MCO", d2, custo=None, milhas=1000, programa="x"),
+    ]
+    (mco,) = svc.resumir(ofertas)
+    assert [p.melhor.programa for p in mco.por_data] == ["livelo", "latam_pass"]
+    assert mco.melhor.programa == "latam_pass"
+
+
+def test_destino_so_com_parcial_fica_entre_completos_e_sem_valor():
+    ofertas = [
+        _livelo("MCO", D0, custo="500"),                      # parcial mais barato de todos
+        _of("MIA", D0, custo="2000", programa="latam_pass"),  # completo caro
+        _of("JFK", D0, custo="1200", programa="smiles"),      # completo barato
+        _of("ORD", D0, custo=None, milhas=1000, programa="x"),  # sem valor, poucas milhas
+        _livelo("LAX", D0, custo="800"),
+    ]
+    resumos = svc.resumir(ofertas)
+    assert [r.destino for r in resumos] == ["JFK", "MIA", "MCO", "LAX", "ORD"]
+    mco = resumos[2]
+    assert mco.melhor is not None and mco.melhor.taxas_informadas is False
 
 
 def test_destino_fora_das_regioes_usa_airportsdata():

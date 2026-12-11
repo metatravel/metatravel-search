@@ -29,7 +29,7 @@ from app.data.regioes import aeroporto_curado
 from app.schemas.explorar import DestinoResumo, ExplorarRequest, MelhorPorData
 from app.schemas.oferta import Cabine, Oferta
 from app.services.cache import cache_get, cache_set
-from app.services.valoracao import valorar_ofertas
+from app.services.valoracao import chave_valor, valorar_ofertas
 
 logger = logging.getLogger(__name__)
 
@@ -217,18 +217,20 @@ async def _executar(
 # ── Agregação ────────────────────────────────────────────────────────────────
 
 def _chave_oferta(o: Oferta) -> tuple:
-    """Melhor = menor custo_total_brl; empate ou sem valor → menor milhas. Resto só desempata."""
-    sem_valor = o.custo_total_brl is None
-    custo = Decimal(0) if sem_valor else o.custo_total_brl
-    return (sem_valor, custo, o.milhas, o.data_ida, o.programa, o.origem)
+    """
+    Melhor = total completo mais barato; sem nenhum completo, o valor parcial (taxa não
+    informada, ex.: Livelo) mais barato; sem valor em R$, a menor milhagem.
+    Empate → menor milhas. Resto só desempata.
+    """
+    return (*chave_valor(o), o.milhas, o.data_ida, o.programa, o.origem)
 
 
 def _chave_destino(r: DestinoResumo) -> tuple:
-    """Com valor em R$: por melhor.custo_total_brl. Sem valor: no fim, por menor milhas."""
+    """Destinos com total completo, depois só com valor parcial, depois sem valor (por menor milhas)."""
     if r.melhor is not None and r.melhor.custo_total_brl is not None:
-        return (0, r.melhor.custo_total_brl, r.melhor.milhas, r.destino)
+        return (*chave_valor(r.melhor), r.melhor.milhas, r.destino)
     menor_milhas = min((p.melhor.milhas for p in r.por_data), default=0)
-    return (1, Decimal(0), menor_milhas, r.destino)
+    return (2, Decimal(0), menor_milhas, r.destino)
 
 
 def _cidade_pais(iata: str) -> tuple[str, str]:

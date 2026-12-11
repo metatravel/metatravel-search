@@ -67,8 +67,25 @@ async def _cotacoes_vigentes(session: AsyncSession) -> dict[str, Decimal]:
     return dict(result)
 
 
+def faixa_valor(o: Oferta) -> int:
+    """
+    Faixa de comparação do valor em R$ (mesma regra da tela, `compararOpcoes`):
+    0 = total completo; 1 = valor parcial (custo sem a taxa, que a fonte não informa,
+    ex.: Livelo); 2 = sem valor em R$. Parcial nunca vence completo.
+    """
+    if o.custo_total_brl is None:
+        return 2
+    return 0 if o.taxas_informadas else 1
+
+
+def chave_valor(o: Oferta) -> tuple:
+    """Ordem por valor: faixa, depois R$ (sem valor: 0, só a milhagem desempata quem usar)."""
+    faixa = faixa_valor(o)
+    return (faixa, o.custo_total_brl if faixa < 2 else Decimal(0))
+
+
 async def valorar_ofertas(session: AsyncSession, ofertas: list[Oferta]) -> list[Oferta]:
-    """Preenche custo_total_brl em cada oferta e retorna ordenado por R$ asc."""
+    """Preenche custo_total_brl em cada oferta e retorna ordenado por R$ asc (completos, parciais, sem valor)."""
     cotacoes = await _cotacoes_vigentes(session)
 
     moedas_necessarias = {o.taxas_moeda for o in ofertas if o.taxas_moeda != "BRL"}
@@ -101,7 +118,5 @@ async def valorar_ofertas(session: AsyncSession, ofertas: list[Oferta]) -> list[
         oferta.taxas_brl = taxas_brl.quantize(Decimal("0.01"))
         oferta.custo_total_brl = (custo_milhas + taxas_brl).quantize(Decimal("0.01"))
 
-    ofertas.sort(
-        key=lambda o: o.custo_total_brl if o.custo_total_brl is not None else Decimal("999999999")
-    )
+    ofertas.sort(key=chave_valor)
     return ofertas

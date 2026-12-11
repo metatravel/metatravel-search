@@ -162,6 +162,20 @@ def test_valoracao_sem_cambio_nao_inventa_taxa_zero(ambiente, monkeypatch):
     assert res.custo_total_brl is None
 
 
+def test_valoracao_ordena_completo_antes_de_parcial_e_sem_valor(ambiente):
+    from app.services import valoracao
+
+    valoracao._mem["cotacoes"] = {}
+    parcial = _oferta("azul", "boa")          # 15/milheiro, sem taxa informada: mais barato, mas parcial
+    parcial.milhas, parcial.taxas_valor, parcial.taxas_informadas = 40000, Decimal("0"), False
+    completo = _oferta("smiles", "boa")       # 16/milheiro + taxa
+    completo.milhas, completo.taxas_valor = 60000, Decimal("100")
+    sem_valor = _oferta("x_sem_cotacao", "boa")
+    res = asyncio.run(valoracao.valorar_ofertas(_Sessao(), [sem_valor, parcial, completo]))
+    assert [o.programa for o in res] == ["smiles", "azul", "x_sem_cotacao"]
+    assert res[1].custo_total_brl < res[0].custo_total_brl  # parcial é menor e mesmo assim vem depois
+
+
 def test_cache_hit_devolve_sem_consultar_fontes(ambiente, monkeypatch):
     monkeypatch.setattr(settings, "fontes_disponibilidade", "boa")
     primeira = asyncio.run(orquestrador.buscar_passagens(_req(), _Sessao()))
