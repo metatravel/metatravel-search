@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { DestinoResumo, Oferta } from "@/lib/api";
 import {
-  ESTADO_VEIO_DO_EXPLORAR, diasDoDestino, estimarConsultas, montarRequest, ordenarDestinos, urlBusca, validarExplorar, veioDoExplorar, type FormExplorar,
+  ESTADO_VEIO_DO_EXPLORAR, correspondeFiltro, diasDoDestino, estimarConsultas, montarRequest, ordenarDestinos, urlBusca, validarExplorar, veioDoExplorar, type FormExplorar,
 } from "@/lib/explorar";
 
 function oferta(p: Partial<Oferta>): Oferta {
@@ -148,5 +148,27 @@ describe("valor parcial (Livelo, taxa não informada) no Explorar", () => {
     expect(medalhas.map((x) => [x.data, x.posicao, x.parcial])).toEqual([
       ["2027-03-05", 1, false], ["2027-03-02", 2, true],
     ]);
+  });
+});
+
+describe("correspondeFiltro (filtro do ranking)", () => {
+  const lax = ["LAX", "Los Angeles", "Estados Unidos", "alaska", "Alaska", "united", "United"];
+  it("acha pelo IATA, sem diferenciar maiúsculas", () => {
+    expect(correspondeFiltro(lax, "LAX")).toBe(true);
+    expect(correspondeFiltro(lax, "lax")).toBe(true);
+    expect(correspondeFiltro(lax, "MIA")).toBe(false);
+  });
+  it("acha pela cidade, país e programa, sem acento", () => {
+    expect(correspondeFiltro(lax, "los ang")).toBe(true);
+    expect(correspondeFiltro(["GRU", "São Paulo", "Brasil"], "sao paulo")).toBe(true);
+    expect(correspondeFiltro(lax, "alaska")).toBe(true);
+  });
+  it("vírgula separa termos como 'ou'", () => {
+    expect(correspondeFiltro(lax, "MIA, LAX")).toBe(true);
+    expect(correspondeFiltro(lax, "MIA, JFK")).toBe(false);
+  });
+  it("vazio ou só vírgulas deixa passar tudo", () => {
+    expect(correspondeFiltro(lax, "")).toBe(true);
+    expect(correspondeFiltro(lax, " , ")).toBe(true);
   });
 });

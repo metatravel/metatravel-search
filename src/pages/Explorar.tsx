@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { AlertTriangle, ChevronDown, Clock, Compass, Info, MapPinOff, RefreshCw, Search, X } from "lucide-react";
+import { AlertTriangle, ChevronDown, Clock, Compass, Filter, Info, MapPinOff, RefreshCw, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import Navbar from "@/components/Navbar";
@@ -18,7 +18,7 @@ import { useCotacoes, type Cotacoes } from "@/lib/cotacoes";
 import { formatDataBR, formatDataCurta, hojeISO, somarDias } from "@/lib/datas";
 import {
   ESTADO_VEIO_DO_EXPLORAR, MAX_DESTINOS, MAX_DIAS_PERIODO, MAX_ORIGENS,
-  diasDoDestino, diasNoPeriodo, estimarConsultas, montarRequest, ordenarDestinos, urlBusca, validarExplorar,
+  correspondeFiltro, diasDoDestino, diasNoPeriodo, estimarConsultas, montarRequest, ordenarDestinos, urlBusca, validarExplorar,
   type DestinoRanking, type FormExplorar, type ModoDestino,
 } from "@/lib/explorar";
 import { gravarAbertos, gravarSalvo, lerAbertos, restaurarSalvo, sessaoDaAba } from "@/lib/explorarSalvo";
@@ -54,6 +54,9 @@ function ValorTotal({ item, cotacoes, interativo = true }: { item: DestinoRankin
   if (item.oferta && item.total != null) return <TotalBrl info={item.oferta} cotacoes={cotacoes} interativo={interativo} />;
   return <span className="text-xs text-muted-foreground">sem valor em R$</span>;
 }
+
+/** Item do ranking com a posição no ranking completo (mantida quando o filtro esconde outros destinos). */
+type ItemFiltrado = DestinoRanking & { posicao: number };
 
 function nomeCidade(d: DestinoResumo, regiao: Regiao | undefined): { cidade: string; pais: string } {
   const daRegiao = regiao?.aeroportos.find((a) => a.iata === d.destino);
@@ -106,7 +109,7 @@ function ProgramasExtras({ resumo, oferta }: { resumo: DestinoResumo; oferta: Of
 }
 
 function TabelaRanking({ ranking, resultado, regiao, cotacoes, expandidos, alternar }: {
-  ranking: DestinoRanking[]; resultado: ExplorarResponse; regiao: Regiao | undefined;
+  ranking: ItemFiltrado[]; resultado: ExplorarResponse; regiao: Regiao | undefined;
   cotacoes: Cotacoes | null; expandidos: Set<string>; alternar: (iata: string) => void;
 }) {
   const variasOrigens = resultado.origens.length > 1;
@@ -138,7 +141,7 @@ function TabelaRanking({ ranking, resultado, regiao, cotacoes, expandidos, alter
                   className={cn("border-b border-border hover:bg-muted/30 transition-colors cursor-pointer", aberto && "bg-muted/30")}
                   onClick={() => alternar(resumo.destino)}
                 >
-                  <td className="px-4 py-3 text-muted-foreground tabular-nums">{i + 1}</td>
+                  <td className="px-4 py-3 text-muted-foreground tabular-nums">{item.posicao}</td>
                   <td className="px-4 py-3">
                     <div className="flex items-baseline gap-2">
                       <span className="font-medium text-foreground">{cidade}</span>
@@ -201,7 +204,7 @@ function TabelaRanking({ ranking, resultado, regiao, cotacoes, expandidos, alter
 }
 
 function CartoesRanking({ ranking, resultado, regiao, cotacoes, expandidos, alternar }: {
-  ranking: DestinoRanking[]; resultado: ExplorarResponse; regiao: Regiao | undefined;
+  ranking: ItemFiltrado[]; resultado: ExplorarResponse; regiao: Regiao | undefined;
   cotacoes: Cotacoes | null; expandidos: Set<string>; alternar: (iata: string) => void;
 }) {
   return (
@@ -220,7 +223,7 @@ function CartoesRanking({ ranking, resultado, regiao, cotacoes, expandidos, alte
               onClick={() => alternar(resumo.destino)}
               className="w-full text-left p-3 sm:p-4 flex gap-3 hover:bg-muted/30 transition-colors"
             >
-              <span className="text-sm text-muted-foreground tabular-nums w-5 shrink-0 pt-0.5">{i + 1}</span>
+              <span className="text-sm text-muted-foreground tabular-nums w-5 shrink-0 pt-0.5">{item.posicao}</span>
               <div className="flex-1 min-w-0">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
@@ -289,6 +292,8 @@ const Explorar = () => {
   const [resultado, setResultado] = useState<ExplorarResponse | null>(salvoInicial?.resultado ?? null);
   const [estado, setEstado] = useState<Estado>(salvoInicial?.resultado ? "resultado" : "inicial");
   const [erro, setErro] = useState<{ mensagem: string; status: number } | null>(null);
+  // Filtro local do ranking (não consulta a fonte de novo nem gasta cota).
+  const [filtro, setFiltro] = useState("");
   const [expandidos, setExpandidos] = useState<Set<string>>(() => lerAbertos(sessaoDaAba(), salvoInicial?.resultado ?? null));
   // Ao voltar da Busca, rola até o destino que estava com o calendário aberto.
   const destinoParaRolarRef = useRef<string | null>([...expandidos][0] ?? null);
@@ -370,6 +375,7 @@ const Explorar = () => {
       if (controller.signal.aborted) return;
       rolarAteConteudoRef.current = true;
       setResultado(resp);
+      setFiltro(""); // resultado novo: um filtro antigo esconderia destinos sem o usuário perceber
       setEstado("resultado");
       gravarSalvo(sessaoDaAba(), { form: formUsado, resultado: resp });
       if (resp.fontes_com_falha?.length) {
@@ -434,6 +440,20 @@ const Explorar = () => {
     [resultado, cotacoes],
   );
   const regiaoResultado = listaRegioes?.find((r) => r.slug === resultado?.regiao);
+
+  const rankingFiltrado = useMemo<ItemFiltrado[]>(
+    () => ranking
+      .map((item, i) => ({ ...item, posicao: i + 1 }))
+      .filter((item) => {
+        const { cidade, pais } = nomeCidade(item.resumo, regiaoResultado);
+        const programas = [...item.resumo.programas, item.oferta?.programa ?? ""].filter(Boolean);
+        return correspondeFiltro(
+          [item.resumo.destino, cidade, pais, ...programas, ...programas.map(nomePrograma)],
+          filtro,
+        );
+      }),
+    [ranking, filtro, regiaoResultado],
+  );
 
   // Texto de progresso da consulta em andamento
   const segundos = Math.max(0, Math.floor((agora - inicioCarga) / 1000));
@@ -731,14 +751,58 @@ const Explorar = () => {
               </div>
             ) : (
               <>
-                <TabelaRanking
-                  ranking={ranking} resultado={resultado} regiao={regiaoResultado}
-                  cotacoes={cotacoes} expandidos={expandidos} alternar={alternar}
-                />
-                <CartoesRanking
-                  ranking={ranking} resultado={resultado} regiao={regiaoResultado}
-                  cotacoes={cotacoes} expandidos={expandidos} alternar={alternar}
-                />
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-3">
+                  <div className="relative w-full sm:w-80">
+                    <Filter className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                    <label htmlFor="explorar-filtro" className="sr-only">Filtrar destinos</label>
+                    <input
+                      id="explorar-filtro"
+                      type="text"
+                      role="searchbox"
+                      enterKeyHint="search"
+                      value={filtro}
+                      onChange={(e) => setFiltro(e.target.value)}
+                      placeholder="Filtrar: LAX, Miami, Smiles…"
+                      autoComplete="off"
+                      className="w-full h-9 rounded-md border border-border bg-background pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                    {filtro && (
+                      <button
+                        type="button"
+                        onClick={() => setFiltro("")}
+                        aria-label="Limpar filtro"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground hover:bg-muted"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground" aria-live="polite">
+                    {filtro.trim()
+                      ? `Mostrando ${rankingFiltrado.length} de ${ranking.length} destino${ranking.length !== 1 ? "s" : ""}`
+                      : "Separe por vírgula para ver mais de um (ex.: LAX, MIA). Busca por IATA, cidade, país ou programa."}
+                  </p>
+                </div>
+                {rankingFiltrado.length === 0 ? (
+                  <div className="bg-card border border-border rounded-xl p-8 text-center">
+                    <p className="text-foreground font-medium">Nenhum destino corresponde a “{filtro.trim()}”</p>
+                    <p className="text-muted-foreground text-sm mt-1">
+                      O filtro procura no IATA, na cidade, no país e no programa dos {ranking.length} destinos com disponibilidade.
+                    </p>
+                    <Button variant="outline" className="mt-4" onClick={() => setFiltro("")}>Limpar filtro</Button>
+                  </div>
+                ) : (
+                  <>
+                    <TabelaRanking
+                      ranking={rankingFiltrado} resultado={resultado} regiao={regiaoResultado}
+                      cotacoes={cotacoes} expandidos={expandidos} alternar={alternar}
+                    />
+                    <CartoesRanking
+                      ranking={rankingFiltrado} resultado={resultado} regiao={regiaoResultado}
+                      cotacoes={cotacoes} expandidos={expandidos} alternar={alternar}
+                    />
+                  </>
+                )}
                 <div className="flex items-center gap-3 mt-4 text-xs text-muted-foreground flex-wrap">
                   <span className="flex items-center gap-1.5">
                     <span className="inline-block w-8 h-5 rounded bg-green-600" /> Voo direto

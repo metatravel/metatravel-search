@@ -182,3 +182,20 @@ export const ESTADO_VEIO_DO_EXPLORAR = { de: "explorar" } as const;
 export function veioDoExplorar(state: unknown): boolean {
   return typeof state === "object" && state !== null && (state as { de?: unknown }).de === "explorar";
 }
+
+/** Minúsculas e sem acento, para comparar "São Paulo" com "sao paulo". */
+export function normalizarBusca(texto: string): string {
+  return texto.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+}
+
+/**
+ * Filtro do ranking do Explorar. Termos separados por vírgula valem como "ou"
+ * ("LAX, MIA" traz os dois); cada termo é procurado no IATA, na cidade, no país e
+ * nos nomes dos programas. Termo vazio deixa passar tudo.
+ */
+export function correspondeFiltro(campos: string[], filtro: string): boolean {
+  const termos = filtro.split(",").map(normalizarBusca).filter(Boolean);
+  if (!termos.length) return true;
+  const alvo = campos.map(normalizarBusca);
+  return termos.some((t) => alvo.some((c) => c.includes(t)));
+}
