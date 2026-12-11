@@ -195,3 +195,51 @@ def test_link_da_smiles_no_formato_novo_igual_ao_do_seats_aero():
     assert q["originAirport"] == ["GRU"] and q["destinationAirport"] == ["MCO"]
     assert q["searchType"] == ["congenere"] and q["tripType"] == ["2"] and q["adults"] == ["1"]
     assert "/compra/passagem/resultado" not in link
+
+
+# ── Links de reserva: Qatar e links genéricos do seats.aero ──────────────────
+
+def test_link_da_qatar_abre_a_busca_com_rota_data_e_cabine():
+    from datetime import date
+    from urllib.parse import parse_qs, urlparse
+    link = seats_aero._build_link_data("avios_qatar", "EZE", "DFW", date(2027, 2, 10), "executiva")
+    u = urlparse(link)
+    q = parse_qs(u.query)
+    assert u.netloc == "www.qatarairways.com" and u.path == "/app/booking/flight-selection"
+    assert q["fromStation"] == ["EZE"] and q["toStation"] == ["DFW"] and q["departing"] == ["2027-02-10"]
+    assert q["bookingClass"] == ["B"] and q["allowRedemption"] == ["Y"] and q["tripType"] == ["O"]
+    assert parse_qs(urlparse(seats_aero._build_link_data("avios_qatar", "GRU", "DOH", date(2027, 2, 10))).query)["bookingClass"] == ["E"]
+    assert "redeem-avios.html" not in link
+
+
+def test_link_generico_do_seats_aero_vira_o_modelo_com_rota():
+    casa_qatar = "https://www.qatarairways.com/en/homepage.html?utm_source=seatsaero"
+    novo = seats_aero._link_com_rota(casa_qatar, "EZE", "DFW", "2027-02-10", "economica")
+    assert "fromStation=EZE" in novo and "toStation=DFW" in novo
+    # Link que já tem a rota fica como veio
+    smiles = "https://www.smiles.com.br/mfe/emissao-passagem/?originAirport=GRU&destinationAirport=MCO&utm_source=seatsaero"
+    assert seats_aero._link_com_rota(smiles, "GRU", "MCO", "2027-02-01", "economica") == smiles
+    # Site sem modelo com rota: mantém o original
+    aa = "https://www.aa.com/booking/search?type=OneWay"
+    assert seats_aero._link_com_rota(aa, "GRU", "MCO", "2027-02-01", "economica") == aa
+    # Data inválida não quebra
+    assert seats_aero._link_com_rota(casa_qatar, "EZE", "DFW", "", "economica") == casa_qatar
+
+
+def test_detalhe_de_voos_troca_a_home_da_qatar_pelo_link_com_rota(cache, monkeypatch):
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+    avail = {"ID": "q1", "Date": "2027-02-10", "Source": "qatar", "YAvailable": True, "YMileageCost": 25750,
+             "YTotalTaxes": 5610, "TaxesCurrency": "USD",
+             "Route": {"OriginAirport": "EZE", "DestinationAirport": "DFW", "Source": "qatar"}}
+    trips = {"data": [_trip("t", 25750, 5610, [_seg("AA996", "22:20", "06:20", origem="EZE", destino="DFW")])],
+             "booking_links": [{"label": "Book via Qatar Airways", "link": "https://www.qatarairways.com/en/homepage.html?utm_source=seatsaero", "primary": True}]}
+
+    async def _get(self, url, params=None, headers=None):
+        if url.endswith("/search"):
+            return _Resp({"data": [avail], "hasMore": False})
+        return _Resp(trips)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    [t] = asyncio.run(seats_aero.SeatsAeroAdapter().detalhar_voos("EZE", "DFW", "2027-02-10", "economica", "avios_qatar"))
+    assert "fromStation=EZE" in t.link_reserva and "departing=2027-02-10" in t.link_reserva
+    assert "fromStation=EZE" in t.booking_links[0].link

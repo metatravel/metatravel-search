@@ -85,7 +85,10 @@ _BOOKING_LINKS: dict[str, str] = {
     "avios_british": "https://www.britishairways.com/travel/redeem/execclub/_gf/en_gb?eId=106013&od={o}{d}&dd={dt}&ar=1",
     "lufthansa":     "https://www.miles-and-more.com/row/en/earn/flight-award.html",
     "qantas":        "https://www.qantas.com/us/en/frequent-flyer/points/use-points/classic-flight-rewards.html",
-    "avios_qatar":   "https://www.qatarairways.com/en/privilege-club/redeem-avios.html",
+    # O antigo /en/privilege-club/redeem-avios.html dá "Page not found" e o seats.aero
+    # manda só a home. Este abre a seleção de voos já com rota/data/cabine e resgate
+    # habilitado (Avios aparecem com login no Privilege Club). Verificado em 2026-12-11.
+    "avios_qatar":   "https://www.qatarairways.com/app/booking/flight-selection?widget=QR&searchType=F&addTaxToFare=Y&minPurTime=0&selLang=en&tripType=O&fromStation={o}&toStation={d}&departing={dt}&bookingClass={qr_cls}&adults=1&children=0&infants=0&ofw=0&teenager=0&flexibleDate=off&allowRedemption=Y",
     "singapore":     "https://www.singaporeair.com/en_UK/us/plan-travel/book-a-flight/",
     "tap":           "https://www.flytap.com/en-pt/miles-points/use-miles",
     "turkish":       "https://www.turkishairlines.com/en-us/miles-and-smiles/use-miles/",
@@ -103,12 +106,57 @@ _BOOKING_LINKS: dict[str, str] = {
 }
 
 
-def _build_link_data(slug: str, origem: str, destino: str, data_ida: date) -> str | None:
+# Classe de reserva da Qatar por cabine (E econômica, B executiva, F primeira).
+_QR_CLASSE = {"economica": "E", "premium_economica": "E", "executiva": "B", "primeira": "F"}
+
+
+def _cabine_str(cabine: object) -> str:
+    return getattr(cabine, "value", None) or (str(cabine) if cabine else "economica")
+
+
+def _build_link_data(slug: str, origem: str, destino: str, data_ida: date, cabine: object = "economica") -> str | None:
     template = _BOOKING_LINKS.get(slug)
     if not template:
         return None
     meio_dia_utc = datetime(data_ida.year, data_ida.month, data_ida.day, 12, tzinfo=timezone.utc)
-    return template.format(o=origem, d=destino, dt=data_ida.isoformat(), ms=int(meio_dia_utc.timestamp() * 1000))
+    return template.format(
+        o=origem, d=destino, dt=data_ida.isoformat(), ms=int(meio_dia_utc.timestamp() * 1000),
+        qr_cls=_QR_CLASSE.get(_cabine_str(cabine), "E"),
+    )
+
+
+# Domínio do link → slug, para trocar links genéricos do seats.aero (ex.: a home da Qatar)
+# pelo nosso modelo com a rota. Só programas cujo modelo leva origem/destino.
+_DOMINIO_SLUG: dict[str, str] = {
+    "qatarairways.com": "avios_qatar",
+    "smiles.com.br": "smiles",
+    "alaskaair.com": "alaska",
+    "united.com": "united",
+    "britishairways.com": "avios_british",
+    "aircanada.com": "aeroplan",
+}
+
+
+def _link_com_rota(link: str, origem: str, destino: str, data: str, cabine: object) -> str:
+    """
+    Mantém o link do seats.aero quando ele já leva a rota (origem e destino no endereço).
+    Se for genérico (home, página de programa) e houver modelo nosso com rota para aquele
+    site, devolve o modelo. Senão, mantém o original.
+    """
+    if not link:
+        return link
+    alto = link.upper()
+    if origem.upper() in alto and destino.upper() in alto:
+        return link
+    from urllib.parse import urlparse
+    host = (urlparse(link).hostname or "").lower()
+    slug = next((s for dom, s in _DOMINIO_SLUG.items() if host == dom or host.endswith("." + dom)), None)
+    if not slug or "{o}" not in _BOOKING_LINKS.get(slug, ""):
+        return link
+    try:
+        return _build_link_data(slug, origem, destino, date.fromisoformat(data), cabine) or link
+    except ValueError:
+        return link
 
 
 # Paginação do Cached Search (docs: "Pagination"): `cursor` vem na primeira
@@ -443,7 +491,7 @@ class SeatsAeroAdapter(BaseAdapter):
                         taxas_moeda=taxas_moeda,
                         taxas_valor=taxas_valor,
                         taxas_informadas=_taxas_informadas(source_slug, taxas_valor),
-                        link_reserva=item.get("URL") or _build_link_data(source_slug, origem, destino, date.fromisoformat(item["Date"])),
+                        link_reserva=item.get("URL") or _build_link_data(source_slug, origem, destino, date.fromisoformat(item["Date"]), consulta.cabine),
                         fonte=self.nome,
                         **oferta_kwargs,
                     )
@@ -524,8 +572,13 @@ class SeatsAeroAdapter(BaseAdapter):
                                 raw_carriers = flights.get("carriers") or {}
                             elif isinstance(flights, list):
                                 inner = flights
+                            # Links genéricos (ex.: home da Qatar) viram o nosso modelo com a rota.
                             booking_links = [
-                                BookingLink(label=bl.get("label", ""), link=bl.get("link", ""), primary=bl.get("primary", False))
+                                BookingLink(
+                                    label=bl.get("label", ""),
+                                    link=_link_com_rota(bl.get("link", ""), avail["origem"], avail["destino"], data, cabine),
+                                    primary=bl.get("primary", False),
+                                )
                                 for bl in raw_booking_links if bl.get("link")
                             ]
                             primary_link = next((bl.link for bl in booking_links if bl.primary), None)
@@ -603,9 +656,9 @@ def sources_seats_aero(slugs: tuple[str, ...] | list[str]) -> str:
     return ",".join(sorted({_SLUG_TO_SOURCE.get(s, s) for s in slugs}))
 
 
-def _build_link_str(source: str, origem: str, destino: str, data: str) -> Optional[str]:
+def _build_link_str(source: str, origem: str, destino: str, data: str, cabine: object = "economica") -> Optional[str]:
     try:
-        return _build_link_data(source, origem, destino, date.fromisoformat(data))
+        return _build_link_data(source, origem, destino, date.fromisoformat(data), cabine)
     except Exception:
         return None
 
@@ -641,6 +694,7 @@ def _parse_avail_item(item: dict, cabine: str, origem: str, destino: str, progra
             route.get("OriginAirport") or origem,
             route.get("DestinationAirport") or destino,
             item.get("Date") or "",
+            cabine,
         ),
         "source": item.get("Source") or programa,
     }
