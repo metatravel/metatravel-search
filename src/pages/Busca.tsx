@@ -44,6 +44,15 @@ const LABEL_TO_SLUG: Record<string, string> = {
   "virgin atlantic flying club": "virgin_atlantic", "virgin atlantic": "virgin_atlantic",
   "etihad guest": "etihad", "etihad": "etihad",
   "qantas frequent flyer": "qantas", "qantas": "qantas",
+  "aeromexico rewards": "aeromexico", "aeromexico": "aeromexico",
+  "ethiopian airlines shebamiles": "ethiopian", "ethiopian": "ethiopian",
+  "jetblue trueblue": "jetblue", "jetblue": "jetblue",
+  "avianca lifemiles": "lifemiles", "lifemiles": "lifemiles",
+  "porter viporter": "porter", "porter": "porter",
+  "virgin australia velocity": "velocity", "velocity": "velocity",
+  "copa connectmiles": "copa", "copa": "copa",
+  "miles & more": "lufthansa", "iberia club": "avios_iberia", "gol smiles": "smiles",
+  "air france/klm flying blue": "flying_blue",
 };
 
 function labelToProgSlug(label: string): string | null {

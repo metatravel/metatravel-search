@@ -45,6 +45,12 @@ const PROGRAMAS_CATALOGO = [
   { slug: "virgin_atlantic",nome: "Virgin Atlantic",         moeda: "GBP" },
   { slug: "qantas",         nome: "Qantas Frequent Flyer",  moeda: "USD" },
   { slug: "livelo",         nome: "Livelo",                  moeda: "BRL" },
+  { slug: "aeromexico",     nome: "Aeromexico Rewards",      moeda: "USD" },
+  { slug: "ethiopian",      nome: "Ethiopian ShebaMiles",    moeda: "USD" },
+  { slug: "jetblue",        nome: "JetBlue TrueBlue",        moeda: "USD" },
+  { slug: "lifemiles",      nome: "Avianca LifeMiles",       moeda: "USD" },
+  { slug: "porter",         nome: "Porter VIPorter",         moeda: "CAD" },
+  { slug: "velocity",       nome: "Virgin Australia Velocity", moeda: "USD" },
 ];
 
 function AirlineLogo({ slug }: { slug: string }) {

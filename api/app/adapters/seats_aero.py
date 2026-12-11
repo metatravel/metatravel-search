@@ -57,6 +57,13 @@ SOURCE_SLUG_MAP: dict[str, str] = {
     "smiles":        "smiles",
     "latam":         "latam_pass",
     "livelo":        "livelo",
+    # fontes que o seats.aero passou a devolver (vistas em 2026-12-11)
+    "aeromexico":    "aeromexico",
+    "ethiopian":     "ethiopian",
+    "jetblue":       "jetblue",
+    "lifemiles":     "lifemiles",
+    "porter":        "porter",
+    "velocity":      "velocity",
 }
 
 # Fontes para as quais o seats.aero devolve taxa zerada por não conhecê-la
@@ -72,61 +79,118 @@ def _taxas_informadas(slug: str, taxas_valor: object) -> bool:
         zero = True
     return not (slug in _FONTES_SEM_TAXA and zero)
 
-# Links de busca por programa. {o}=origem, {d}=destino, {dt}=data YYYY-MM-DD
+# Links de busca por programa (usados quando o seats.aero não traz link próprio, e para
+# trocar links genéricos dele). Formatos copiados dos links que o PRÓPRIO seats.aero
+# devolve em /trips (coletados em 2026-12-11), que já abrem a busca de resgate com rota,
+# data e cabine. Placeholders: ver _campos_link().
 _BOOKING_LINKS: dict[str, str] = {
-    "aeroplan":      "https://www.aircanada.com/aeroplan/redeem/availability/outbound?org0={o}&dest0={d}&departureDate0={dt}&ADT=1&YTH=0&CHD=0&INF=0&INS=0&marketCode=INT",
-    "aadvantage":    "https://www.aa.com/booking/find-flights",
-    "alaska":        "https://www.alaskaair.com/search/results?o0={o}&d0={d}&dt0={dt}&px=1&tt=1&pt=MilesOnly",
-    "emirates":      "https://www.emirates.com/english/book/",
-    "etihad":        "https://www.etihad.com/en-us/etihad-guest/redeem/",
-    "finnair_plus":  "https://www.finnair.com/en/flights",
-    "flying_blue":   "https://www.flyingblue.com/en/spend/flights/search",
-    "avios_iberia":  "https://www.iberia.com/en/avios/spend-avios/",
-    "avios_british": "https://www.britishairways.com/travel/redeem/execclub/_gf/en_gb?eId=106013&od={o}{d}&dd={dt}&ar=1",
-    "lufthansa":     "https://www.miles-and-more.com/row/en/earn/flight-award.html",
-    "qantas":        "https://www.qantas.com/us/en/frequent-flyer/points/use-points/classic-flight-rewards.html",
+    "aeroplan":      "https://www.aircanada.com/aeroplan/redeem/availability/outbound?org0={o}&dest0={d}&departureDate0={dt}&lang=en-CA&tripType=O&ADT=1&YTH=0&CHD=0&INF=0&INS=0&marketCode=INT",
+    "aadvantage":    "https://www.aa.com/booking/search?type=OneWay&searchType=Award&from={o}&to={d}&pax=1&cabin=&locale=en_US&nearbyAirports=true&depart={dt}&carriers=ALL&pos=US&adult=1",
+    "alaska":        "https://www.alaskaair.com/search/results?O={o}&D={d}&OD={dt}&A=1&C=0&L=0&RT=false&ShoppingMethod=onlineaward",
+    "emirates":      "https://www.emirates.com/booking/search-results/?searchRequest={emirates_req}",
+    "etihad":        "https://digital.etihad.com/book/search?LANGUAGE=EN&CHANNEL=DESKTOP&B_LOCATION={o}&E_LOCATION={d}&TRIP_TYPE=O&CABIN={ey_cab}&TRAVELERS=ADT&TRIP_FLOW_TYPE=AVAILABILITY&DATE_1={ymd}0000&WDS_ENABLE_MILES_TOGGLE=TRUE&FLOW=AWARD",
+    "finnair_plus":  "https://www.finnair.com/us-en/booking/flight-selection?json={finnair_json}",
+    "flying_blue":   "https://wwws.airfrance.us/search/offers?activeConnection=0&bookingFlow=REWARD&cabinClass={af_cab}&pax=1:0:0:0:0:0:0:0&connections={o}%3AA%3A{ymd}%3E{d}%3AA",
+    "avios_iberia":  "https://www.iberia.com/flights/?market=ES&TRIP_TYPE=1&language=es&BEGIN_CITY_01={o}&END_CITY_01={d}&BEGIN_DAY_01={dia}&BEGIN_MONTH_01={ym}&BEGIN_YEAR_01={ano}&ADT=1&CHD=0&INF=0&pagoAvios=true#!/availability",
+    "avios_british": "https://www.britishairways.com/travel/redeem/execclub/_gf/en_us?eId=100002&pageid=PLANREDEMPTIONJOURNEY&tab_selected=redeem&redemption_type=STD_RED&amex_redemption_type=&upgradeOutbound=true&WebApplicationID=BOD&Output=&hdnAgencyCode=&RestrictionType=Restricted&aviosapp=true&departurePoint={o}&destinationPoint={d}&departInputDate={mdy}&NumberOfAdults=1&NumberOfYoungAdults=0&NumberOfChildren=0&NumberOfInfants=0&CabinCode={ba_cab}&oneWay=true",
+    "lufthansa":     "https://www.miles-and-more.com/row/en/spend/flights/flight-award.html?adults=1&bookingclass=B&children=0&dateformat=MM%2Fdd%2Fyyyy&destinationcode={d}&infants=0&l=GB&origincode={o}&outbounddate={mdy_enc}&travellertype=M&triptype=OW&youths=0",
+    "qantas":        "https://www.qantas.com/?departureAirportCode={o}&arrivalAirportCode={d}&travelClass={qf_cab}&tripType=O&usePoints=true&adults=1&departureDate={dt}",
     # O antigo /en/privilege-club/redeem-avios.html dá "Page not found" e o seats.aero
     # manda só a home. Este abre a seleção de voos já com rota/data/cabine e resgate
     # habilitado (Avios aparecem com login no Privilege Club). Verificado em 2026-12-11.
     "avios_qatar":   "https://www.qatarairways.com/app/booking/flight-selection?widget=QR&searchType=F&addTaxToFare=Y&minPurTime=0&selLang=en&tripType=O&fromStation={o}&toStation={d}&departing={dt}&bookingClass={qr_cls}&adults=1&children=0&infants=0&ofw=0&teenager=0&flexibleDate=off&allowRedemption=Y",
     "singapore":     "https://www.singaporeair.com/en_UK/us/plan-travel/book-a-flight/",
     "tap":           "https://www.flytap.com/en-pt/miles-points/use-miles",
-    "turkish":       "https://www.turkishairlines.com/en-us/miles-and-smiles/use-miles/",
-    "delta":         "https://www.delta.com/flight-search/book-a-flight",
-    "united":        "https://www.united.com/ual/en/us/flight-search/book-a-flight/results/rev?f={o}&t={d}&d={dt}&tt=1&sc=7&px=1&taxer=1",
-    "virgin_atlantic":"https://www.virginatlantic.com/flights/search",
+    "turkish":       "https://www.turkishairlines.com/en-int/miles-and-smiles/book-award-tickets",
+    "delta":         "https://www.delta.com/flightsearch/search?action=findFlights&awardTravel=true&cabinFareClass={dl_cab}&deltaOnly=off&deltaOnlySearch=false&departureDate={mdy_enc}&destinationCity={d}&forceMiles=true&go=Find+Flights&originCity={o}&passengerInfo=ADT%3A1&priceSchedule=price&returnDate=&searchByCabin=true&tripType=ONE_WAY",
+    "united":        "https://www.united.com/en/us/fsr/choose-flights?f={o}&t={d}&d={dt}&sc=7&st=bestmatches&cbm=-1&cbm2=-1&ft=0&cp=0&tt=1&at=1&rm=1&act=0&px=1&taxng=1&clm=7&tqp=A",
+    "virgin_atlantic": "https://www.virginatlantic.com/flights/search/slice?origin={o}&destination={d}&departing={dt}&passengers=a1t0c0i0&awardSearch=true",
     # Formato novo da Smiles (o antigo /compra/passagem/resultado cai em "página não existe").
-    # Igual ao link que o próprio seats.aero devolve em /trips (verificado em 2026-12-11):
-    # departureDate em milissegundos (meio-dia UTC da data) e searchType=congenere,
-    # que traz GOL e parceiras.
+    # departureDate em milissegundos (meio-dia UTC da data); searchType=congenere traz GOL e parceiras.
     "smiles":        "https://www.smiles.com.br/mfe/emissao-passagem/?adults=1&cabin=ALL&children=0&departureDate={ms}&infants=0&isElegible=false&isFlexibleDateChecked=false&returnDate=&searchType=congenere&segments=1&tripType=2&originAirport={o}&originCity=&originCountry=&originAirportIsAny=false&destinationAirport={d}&destinCity=&destinCountry=&destinAirportIsAny=false&novo-resultado-voos=true",
     "azul":          "https://www.voeazul.com.br/tudo-azul/compra-com-pontos",
-    "latam_pass":    "https://www.latamairlines.com/br/pt/latam-pass/usar-pontos",
-    "livelo":        "https://www.livelo.com.br/",
+    "latam_pass":    "https://www.latamairlines.com/br/pt/oferta-voos?adt=1&cabin={la_cab}&chd=0&destination={d}&inf=0&origin={o}&outbound={dt}T12%3A00%3A00.000Z&redemption=true&sort=RECOMMENDED&trip=OW",
+    "livelo":        "https://www.livelo.com.br/viagens/passagens",
+    # Programas que o seats.aero passou a devolver (vistos em 2026-12-11)
+    "aeromexico":    "https://www.aeromexico.com/bf/es-mx/reserva/opciones?itinerary={o}_{d}_{dt}&leg=1&travelers=A1_C0_I0_PH0_PC0&amrpoints=true",
+    "ethiopian":     "https://dxbooking.ethiopianairlines.com/dx/ETDX/#/flight-selection?&date={mdy_traco}&origin={o}&destination={d}&journeyType=one-way&class={et_cab}&ADT=1&CHD=0&INF=0&awardBooking=true&locale=en-GB",
+    "jetblue":       "https://www.jetblue.com/booking/flights?from={o}&to={d}&depart={dt}&isMultiCity=false&noOfRoute=1&lang=en&adults=1&children=0&infants=0&sharedMarket=false&roundTripFaresFlag=true&usePoints=true",
+    "lifemiles":     "https://www.lifemiles.com/fly/find",
+    "porter":        "https://www.flyporter.com/en-ca/flight/tickets/Select_BAF?bookWithPoints=1&depDate={mdy_enc}&departStation={o}&destination={d}&fareClass=R&paxADT=1&paxCHD=0&paxINF=0&trpType=OneWay",
+    "velocity":      "https://book.virginaustralia.com/dx/VADX/#/flight-selection?journeyType=one-way&activeMonth={mdy_traco}&awardBooking=true&class={et_cab}&ADT=1&CHD=0&INF=0&origin={o}&destination={d}&date={mdy_traco}&promoCode=",
 }
 
 
-# Classe de reserva da Qatar por cabine (E econômica, B executiva, F primeira).
-_QR_CLASSE = {"economica": "E", "premium_economica": "E", "executiva": "B", "primeira": "F"}
+# Cabine nos parâmetros de cada site (nossas cabines: economica, premium_economica, executiva, primeira).
+_CABINES_SITE: dict[str, dict[str, str]] = {
+    "qr_cls": {"economica": "E", "premium_economica": "E", "executiva": "B", "primeira": "F"},
+    "ey_cab": {"economica": "E", "premium_economica": "E", "executiva": "B", "primeira": "F"},
+    "af_cab": {"economica": "ECONOMY", "premium_economica": "PREMIUM", "executiva": "BUSINESS", "primeira": "FIRST"},
+    "ba_cab": {"economica": "M", "premium_economica": "W", "executiva": "C", "primeira": "F"},
+    "qf_cab": {"economica": "ECO", "premium_economica": "PRE", "executiva": "BUS", "primeira": "FIR"},
+    "dl_cab": {"economica": "MAIN", "premium_economica": "PREMIUM-SELECT", "executiva": "BU", "primeira": "FIRST"},
+    "la_cab": {"economica": "Economy", "premium_economica": "Economy", "executiva": "Business", "primeira": "Business"},
+    "et_cab": {"economica": "Economy", "premium_economica": "Economy", "executiva": "Business", "primeira": "First"},
+    "ek_cab": {"economica": "Y", "premium_economica": "W", "executiva": "J", "primeira": "F"},
+}
+# Compatibilidade com o nome antigo (testes e chamadas existentes).
+_QR_CLASSE = _CABINES_SITE["qr_cls"]
 
 
 def _cabine_str(cabine: object) -> str:
     return getattr(cabine, "value", None) or (str(cabine) if cabine else "economica")
 
 
+def _campos_link(origem: str, destino: str, data_ida: date, cabine: object) -> dict[str, str]:
+    """Valores dos placeholders dos modelos de link."""
+    import base64
+    import json as _json
+    from urllib.parse import quote
+    cab = _cabine_str(cabine)
+    meio_dia_utc = datetime(data_ida.year, data_ida.month, data_ida.day, 12, tzinfo=timezone.utc)
+    mdy = data_ida.strftime("%m/%d/%Y")
+    campos = {
+        "o": origem, "d": destino,
+        "dt": data_ida.isoformat(),                    # 2027-02-01
+        "ms": str(int(meio_dia_utc.timestamp() * 1000)),  # Smiles
+        "mdy": mdy,                                    # 02/01/2027
+        "mdy_enc": quote(mdy, safe=""),                # 02%2F01%2F2027
+        "mdy_traco": data_ida.strftime("%m-%d-%Y"),    # 02-01-2027 (Ethiopian, Velocity)
+        "ymd": data_ida.strftime("%Y%m%d"),            # 20270201
+        "ym": data_ida.strftime("%Y%m"),               # 202702 (Iberia)
+        "dia": str(data_ida.day),                      # 1 (Iberia, sem zero)
+        "ano": str(data_ida.year),
+    }
+    for chave, mapa in _CABINES_SITE.items():
+        campos[chave] = mapa.get(cab, next(iter(mapa.values())))
+    # Emirates: searchRequest = JSON em base64 (igual ao link do seats.aero)
+    req_ek = {
+        "journeyType": "ONEWAY", "bookingType": "REDEMPTION",
+        "passengers": [{"type": "ADT", "count": 1}],
+        "segments": [{"departure": origem, "arrival": destino, "travelDate": data_ida.isoformat(),
+                      "cabinClass": campos["ek_cab"]}],
+        "referrer": "/booking/search-results", "source": "trip-summary",
+    }
+    campos["emirates_req"] = base64.b64encode(_json.dumps(req_ek, separators=(",", ":")).encode()).decode()
+    # Finnair: json com a busca, URL-encoded
+    req_ay = {
+        "flights": [{"origin": origem, "destination": destino, "departureDate": data_ida.isoformat()}],
+        "cabin": "MIXED", "adults": 1, "c15s": 0, "children": 0, "infants": 0,
+        "directFlights": False, "isAward": True,
+    }
+    campos["finnair_json"] = quote(_json.dumps(req_ay, separators=(",", ":")), safe="")
+    return campos
+
+
 def _build_link_data(slug: str, origem: str, destino: str, data_ida: date, cabine: object = "economica") -> str | None:
     template = _BOOKING_LINKS.get(slug)
     if not template:
         return None
-    meio_dia_utc = datetime(data_ida.year, data_ida.month, data_ida.day, 12, tzinfo=timezone.utc)
-    return template.format(
-        o=origem, d=destino, dt=data_ida.isoformat(), ms=int(meio_dia_utc.timestamp() * 1000),
-        qr_cls=_QR_CLASSE.get(_cabine_str(cabine), "E"),
-    )
+    return template.format(**_campos_link(origem, destino, data_ida, cabine))
 
 
 # Domínio do link → slug, para trocar links genéricos do seats.aero (ex.: a home da Qatar)
-# pelo nosso modelo com a rota. Só programas cujo modelo leva origem/destino.
+# pelo nosso modelo com a rota. Só entram programas cujo modelo leva origem/destino.
 _DOMINIO_SLUG: dict[str, str] = {
     "qatarairways.com": "avios_qatar",
     "smiles.com.br": "smiles",
@@ -134,6 +198,22 @@ _DOMINIO_SLUG: dict[str, str] = {
     "united.com": "united",
     "britishairways.com": "avios_british",
     "aircanada.com": "aeroplan",
+    "aa.com": "aadvantage",
+    "emirates.com": "emirates",
+    "etihad.com": "etihad",
+    "finnair.com": "finnair_plus",
+    "airfrance.us": "flying_blue",
+    "iberia.com": "avios_iberia",
+    "miles-and-more.com": "lufthansa",
+    "qantas.com": "qantas",
+    "delta.com": "delta",
+    "virginatlantic.com": "virgin_atlantic",
+    "latamairlines.com": "latam_pass",
+    "aeromexico.com": "aeromexico",
+    "ethiopianairlines.com": "ethiopian",
+    "jetblue.com": "jetblue",
+    "flyporter.com": "porter",
+    "virginaustralia.com": "velocity",
 }
 
 
@@ -647,6 +727,8 @@ _SLUG_TO_SOURCE: dict[str, str] = {
     "lufthansa": "lufthansa", "tap": "tap", "finnair_plus": "finnair",
     "virgin_atlantic": "virginatlantic", "etihad": "etihad", "qantas": "qantas",
     "livelo": "livelo",
+    "aeromexico": "aeromexico", "ethiopian": "ethiopian", "jetblue": "jetblue",
+    "lifemiles": "lifemiles", "porter": "porter", "velocity": "velocity",
 }
 
 

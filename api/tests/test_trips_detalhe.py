@@ -159,7 +159,7 @@ def test_livelo_mapeada_e_marcada_sem_taxa_informada(cache, monkeypatch):
     ofertas = seats_aero.SeatsAeroAdapter()._parse({"data": [item_livelo, item_latam, item_smiles_sem_taxa]}, req)
     por_prog = {o.programa: o for o in ofertas}
     assert por_prog["livelo"].taxas_informadas is False
-    assert por_prog["livelo"].link_reserva == "https://www.livelo.com.br/"
+    assert por_prog["livelo"].link_reserva == "https://www.livelo.com.br/viagens/passagens"
     assert por_prog["latam_pass"].taxas_informadas is True
     # Programa que não está na lista: taxa zero é taxa zero mesmo
     assert por_prog["smiles"].taxas_informadas is True
@@ -220,8 +220,11 @@ def test_link_generico_do_seats_aero_vira_o_modelo_com_rota():
     smiles = "https://www.smiles.com.br/mfe/emissao-passagem/?originAirport=GRU&destinationAirport=MCO&utm_source=seatsaero"
     assert seats_aero._link_com_rota(smiles, "GRU", "MCO", "2027-02-01", "economica") == smiles
     # Site sem modelo com rota: mantém o original
+    turk = "https://www.turkishairlines.com/en-int/miles-and-smiles/book-award-tickets?utm_source=seatsaero"
+    assert seats_aero._link_com_rota(turk, "GRU", "IST", "2027-02-01", "economica") == turk
+    # Site com modelo com rota: link sem a rota vira o modelo
     aa = "https://www.aa.com/booking/search?type=OneWay"
-    assert seats_aero._link_com_rota(aa, "GRU", "MCO", "2027-02-01", "economica") == aa
+    assert "from=GRU&to=MCO" in seats_aero._link_com_rota(aa, "GRU", "MCO", "2027-02-01", "economica")
     # Data inválida não quebra
     assert seats_aero._link_com_rota(casa_qatar, "EZE", "DFW", "", "economica") == casa_qatar
 
@@ -243,3 +246,33 @@ def test_detalhe_de_voos_troca_a_home_da_qatar_pelo_link_com_rota(cache, monkeyp
     [t] = asyncio.run(seats_aero.SeatsAeroAdapter().detalhar_voos("EZE", "DFW", "2027-02-10", "economica", "avios_qatar"))
     assert "fromStation=EZE" in t.link_reserva and "departing=2027-02-10" in t.link_reserva
     assert "fromStation=EZE" in t.booking_links[0].link
+
+
+
+def test_modelos_de_link_iguais_aos_do_seats_aero():
+    """Os modelos reproduzem exatamente os links que o seats.aero devolveu em 2026-12-11."""
+    from datetime import date
+    from urllib.parse import parse_qs, unquote, urlparse
+    L = seats_aero._build_link_data
+    d1 = date(2027, 2, 1)
+    # Emirates: base64 idêntico ao do seats.aero para GIG→DXB 2027-02-01 econômica
+    assert L("emirates", "GIG", "DXB", d1).endswith(
+        "eyJqb3VybmV5VHlwZSI6Ik9ORVdBWSIsImJvb2tpbmdUeXBlIjoiUkVERU1QVElPTiIsInBhc3NlbmdlcnMiOlt7InR5cGUiOiJBRFQiLCJjb3VudCI6MX1dLCJzZWdtZW50cyI6W3siZGVwYXJ0dXJlIjoiR0lHIiwiYXJyaXZhbCI6IkRYQiIsInRyYXZlbERhdGUiOiIyMDI3LTAyLTAxIiwiY2FiaW5DbGFzcyI6IlkifV0sInJlZmVycmVyIjoiL2Jvb2tpbmcvc2VhcmNoLXJlc3VsdHMiLCJzb3VyY2UiOiJ0cmlwLXN1bW1hcnkifQ==")
+    # Finnair: mesmo JSON
+    assert "%7B%22flights%22%3A%5B%7B%22origin%22%3A%22GRU%22%2C%22destination%22%3A%22MIA%22%2C%22departureDate%22%3A%222027-02-02%22%7D%5D%2C%22cabin%22%3A%22MIXED%22%2C%22adults%22%3A1%2C%22c15s%22%3A0%2C%22children%22%3A0%2C%22infants%22%3A0%2C%22directFlights%22%3Afalse%2C%22isAward%22%3Atrue%7D" in L("finnair_plus", "GRU", "MIA", date(2027, 2, 2))
+    assert "connections=GRU%3AA%3A20270201%3EMEX%3AA" in L("flying_blue", "GRU", "MEX", d1)
+    assert "BEGIN_DAY_01=1&BEGIN_MONTH_01=202702&BEGIN_YEAR_01=2027" in L("avios_iberia", "GIG", "MAD", d1)
+    assert "departInputDate=02/01/2027" in L("avios_british", "GIG", "JFK", d1) and "CabinCode=M" in L("avios_british", "GIG", "JFK", d1)
+    assert "CabinCode=C" in L("avios_british", "GIG", "JFK", d1, "executiva")
+    assert "departureDate=02%2F01%2F2027&destinationCity=ATL" in L("delta", "GRU", "ATL", d1)
+    assert "DATE_1=202702010000" in L("etihad", "GIG", "CDG", d1)
+    assert "date=02-01-2027&origin=GRU&destination=JNB" in L("ethiopian", "GRU", "JNB", d1)
+    assert "depDate=02%2F04%2F2027&departStation=GIG&destination=YYZ" in L("porter", "GIG", "YYZ", date(2027, 2, 4))
+    assert "itinerary=GRU_ATL_2027-02-01" in L("aeromexico", "GRU", "ATL", d1)
+    assert "outbound=2027-02-01T12%3A00%3A00.000Z" in L("latam_pass", "GRU", "MCO", d1)
+    # Todos os modelos montam sem erro de placeholder, em todas as cabines
+    for slug in seats_aero._BOOKING_LINKS:
+        for cab in ("economica", "premium_economica", "executiva", "primeira"):
+            assert L(slug, "GRU", "MIA", d1, cab).startswith("https://")
+    # Todo programa mapeado tem modelo de link
+    assert set(seats_aero.SOURCE_SLUG_MAP.values()) <= set(seats_aero._BOOKING_LINKS)

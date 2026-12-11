@@ -18,6 +18,9 @@ export const PROGRAM_NAMES: Record<string, string> = {
   turkish: "Turkish", lufthansa: "Lufthansa", tap: "TAP", finnair_plus: "Finnair",
   virgin_atlantic: "Virgin Atlantic", etihad: "Etihad", qantas: "Qantas",
   livelo: "Livelo",
+  // Programas que o seats.aero passou a devolver (vistos em 2026-12-11)
+  aeromexico: "Aeromexico", ethiopian: "Ethiopian", jetblue: "JetBlue",
+  lifemiles: "LifeMiles", porter: "Porter", velocity: "Velocity", copa: "Copa ConnectMiles",
 };
 
 /** Programas sem companhia aérea própria (sem logo IATA): sigla exibida no lugar do logo. */
@@ -38,6 +41,7 @@ export const PROGRAM_IATA: Record<string, string> = {
   avios_qatar: "QR", avios_iberia: "IB", flying_blue: "AF", singapore: "SQ",
   turkish: "TK", lufthansa: "LH", tap: "TP", finnair_plus: "AY",
   virgin_atlantic: "VS", etihad: "EY", qantas: "QF",
+  aeromexico: "AM", ethiopian: "ET", jetblue: "B6", lifemiles: "AV", porter: "PD", velocity: "VA", copa: "CM",
 };
 
 /** Nome amigável do programa; cai no próprio slug quando não há rótulo. */
