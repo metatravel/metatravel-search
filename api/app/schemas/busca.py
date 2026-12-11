@@ -3,6 +3,7 @@ from typing import Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.schemas.iata import normalizar_iata
 from app.schemas.oferta import Cabine, Oferta
 
 INTERVALO_MAX_DIAS = 121  # ±60 dias em torno da data escolhida
@@ -29,12 +30,7 @@ class BuscaRequest(BaseModel):
     @field_validator("origem", "destino", mode="before")
     @classmethod
     def uppercase_iata(cls, v: object) -> str:
-        if not isinstance(v, str):
-            raise ValueError("código IATA deve ser texto de 3 letras")
-        v = v.strip().upper()
-        if len(v) != 3 or not v.isascii() or not v.isalpha():
-            raise ValueError("código IATA deve ter 3 letras de A a Z")
-        return v
+        return normalizar_iata(v)
 
     @field_validator("data_ida")
     @classmethod
