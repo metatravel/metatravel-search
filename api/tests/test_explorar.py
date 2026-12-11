@@ -4,8 +4,10 @@ cache, orçamento, cota diária da fonte, rate limit e regiões.
 Sem rede, banco ou Redis reais: tudo mockado como nos outros testes.
 """
 import asyncio
+import logging
 import sys
 import time
+import types
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -33,9 +35,9 @@ HOJE = date.today()
 D0 = HOJE + timedelta(days=40)
 
 
-def _headers(role: str = "cotador") -> dict:
+def _headers(role: str = "cotador", sub: Optional[str] = None) -> dict:
     token = jwt.encode(
-        {"sub": str(uuid.uuid4()), "aud": "authenticated", "role": "authenticated",
+        {"sub": sub or str(uuid.uuid4()), "aud": "authenticated", "role": "authenticated",
          "app_metadata": {"role": role}, "exp": int(time.time()) + 600},
         SECRET, algorithm="HS256",
     )
@@ -248,7 +250,7 @@ def test_fatiamento_30_destinos_por_60_dias_gera_4_chamadas(client):
     assert chamadas == esperado
     assert all(c.origens == ("GRU", "VCP") and c.cabine == Cabine.EXECUTIVA for c, _ in _Fonte.chamadas)
     # orçamento passado ao adapter nunca passa do orçamento total
-    assert all(0 < o <= svc.ORCAMENTO_TOTAL_S for _, o in _Fonte.chamadas)
+    assert all(0 < o <= svc.ORCAMENTO_FONTES_S for _, o in _Fonte.chamadas)
 
 
 def test_fatiar_grupos_equilibrados_e_janelas_cobrem_o_intervalo():
@@ -284,8 +286,7 @@ def test_concorrencia_maxima_4(cache, monkeypatch):
 
 
 def test_orcamento_estourado_vira_falha_e_preserva_o_resto(cache, monkeypatch):
-    monkeypatch.setattr(svc, "ORCAMENTO_TOTAL_S", 0.6)
-    monkeypatch.setattr(svc, "RESERVA_FINAL_S", 0.0)
+    monkeypatch.setattr(svc, "ORCAMENTO_FONTES_S", 0.6)
     monkeypatch.setattr(svc, "_FOLGA_CANCELAMENTO_S", 0.1)
     monkeypatch.setattr(svc, "_ORCAMENTO_MIN_CHAMADA_S", 0.1)
 
@@ -355,6 +356,7 @@ def test_seats_aero_monta_listas_com_virgula_e_le_rota_do_item(cache, monkeypatc
     rotas = sorted((o.origem, o.destino, o.programa) for o in r.ofertas)
     assert rotas == [("GRU", "LIS", "tap"), ("VCP", "MAD", "flying_blue")]
     assert r.cota_restante == 812
+    assert r.falha_parcial is True  # itens c, d, e descartados por falta de rota
 
 
 def test_seats_aero_rota_unica_mantem_fallback_do_route(monkeypatch):
@@ -576,14 +578,16 @@ def test_log_grava_origens_e_regiao_ou_destinos(monkeypatch):
     ]
 
 
-def test_falha_no_log_nao_derruba_o_explorar(client, monkeypatch):
+def test_falha_no_log_nao_derruba_o_explorar_e_avisa(client, monkeypatch, caplog):
     from app.api import explorar as api_mod
 
     async def _quebra(*a):
         raise RuntimeError("banco fora")
 
     monkeypatch.setattr(api_mod, "_gravar_log", _quebra)
-    assert client.post("/api/explorar", json=_body(), headers=_headers()).status_code == 200
+    with caplog.at_level(logging.WARNING, logger="app.api.explorar"):
+        assert client.post("/api/explorar", json=_body(), headers=_headers()).status_code == 200
+    assert any("buscas_log falhou" in m and "banco fora" in m for m in caplog.messages)
 
 
 # ── Cota diária da fonte ─────────────────────────────────────────────────────
@@ -773,3 +777,272 @@ def test_regioes_curadas_validas():
     for iata in ("MIA", "MCO", "FLL", "JFK", "EWR", "BOS", "IAD", "ATL", "ORD", "DFW", "IAH", "LAX",
                  "SFO", "LAS", "SEA"):
         assert iata in {a.iata for a in REGIOES["eua"].aeroportos}
+
+
+# ── Revisão Codex: cancelamento, prazo total, cota mínima do dia, formato ─────
+
+def test_cancelar_o_explorar_cancela_as_chamadas_da_fonte(cache, monkeypatch):
+    estado = {"iniciadas": 0, "canceladas": 0, "terminadas": 0}
+
+    async def _gerar(consulta):
+        estado["iniciadas"] += 1
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            estado["canceladas"] += 1
+            raise
+        estado["terminadas"] += 1
+        return ResultadoFonte()
+
+    monkeypatch.setattr(_Fonte, "gerar", staticmethod(_gerar))
+    req = _req(data_fim=(D0 + timedelta(days=121)).isoformat())  # 8 chamadas, 4 por vez
+
+    async def _rodar():
+        tarefa = asyncio.create_task(svc.explorar_destinos(req, _Sessao()))
+        await asyncio.sleep(0.1)
+        tarefa.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await tarefa
+        return [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]
+
+    assert asyncio.run(_rodar()) == [], "nenhuma chamada à fonte pode sobrar rodando"
+    assert estado == {"iniciadas": 4, "canceladas": 4, "terminadas": 0}
+    assert len(_Fonte.chamadas) == 4  # as outras 4 nem começaram
+
+
+def _rapida(consulta):
+    return ResultadoFonte(ofertas=[_of("LIS", consulta.data_ida)])
+
+
+def test_valoracao_lenta_responde_504(client, cache, monkeypatch):
+    monkeypatch.setattr(svc, "PRAZO_TOTAL_S", 4.5)  # valoração fica com ~0,5 s
+    monkeypatch.setattr(svc, "_ORCAMENTO_MIN_CHAMADA_S", 0.1)
+    monkeypatch.setattr(_Fonte, "gerar", staticmethod(_rapida))
+
+    async def _lenta(session, ofertas):
+        await asyncio.sleep(5)
+        return ofertas
+
+    monkeypatch.setattr(svc, "valorar_ofertas", _lenta)
+    inicio = time.monotonic()
+    r = client.post("/api/explorar", json=_body(), headers=_headers())
+    assert r.status_code == 504
+    assert r.json()["detail"] == svc.MSG_PRAZO_VALORACAO and "tempo limite" in r.json()["detail"]
+    assert time.monotonic() - inicio < 2.5
+    assert len(_Fonte.chamadas) > 0
+    assert cache == {} and client.logs == []  # type: ignore[attr-defined]
+
+
+def test_cache_set_lento_nao_segura_a_resposta(client, cache, monkeypatch):
+    monkeypatch.setattr(svc, "CACHE_TIMEOUT_S", 0.2)
+    monkeypatch.setattr(_Fonte, "gerar", staticmethod(_rapida))
+
+    async def _set_lento(key, value, ttl=900):
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(svc, "cache_set", _set_lento)
+    inicio = time.monotonic()
+    r = client.post("/api/explorar", json=_body(), headers=_headers())
+    assert r.status_code == 200 and time.monotonic() - inicio < 2
+    assert len(client.logs) == 1  # type: ignore[attr-defined]
+
+
+def test_log_pulado_sem_tempo_no_prazo(client, cache, monkeypatch, caplog):
+    monkeypatch.setattr(svc, "PRAZO_TOTAL_S", 0.9)
+    monkeypatch.setattr(svc, "RESERVA_POS_VALORACAO_S", 0.0)
+    monkeypatch.setattr(svc, "_ORCAMENTO_MIN_CHAMADA_S", 0.1)
+    monkeypatch.setattr(_Fonte, "gerar", staticmethod(_rapida))
+    with caplog.at_level(logging.WARNING, logger="app.api.explorar"):
+        r = client.post("/api/explorar", json=_body(), headers=_headers())
+    assert r.status_code == 200
+    assert client.logs == []  # type: ignore[attr-defined]
+    assert any("pulado" in m for m in caplog.messages)
+
+
+def test_log_lento_respeita_o_prazo_e_avisa(client, cache, monkeypatch, caplog):
+    from app.api import explorar as api_mod
+
+    monkeypatch.setattr(svc, "PRAZO_TOTAL_S", 2.5)
+    monkeypatch.setattr(svc, "RESERVA_POS_VALORACAO_S", 0.0)
+    monkeypatch.setattr(_Fonte, "gerar", staticmethod(_rapida))
+
+    async def _log_lento(*a):
+        await asyncio.sleep(10)
+
+    monkeypatch.setattr(api_mod, "_gravar_log", _log_lento)
+    inicio = time.monotonic()
+    with caplog.at_level(logging.WARNING, logger="app.api.explorar"):
+        r = client.post("/api/explorar", json=_body(), headers=_headers())
+    assert r.status_code == 200
+    assert time.monotonic() - inicio < 2.5  # min(5, restante - 1) ≈ 1,5 s
+    assert any("buscas_log falhou (TimeoutError)" in m for m in caplog.messages)
+
+
+def test_cota_maior_no_mesmo_dia_nao_sobrescreve(cache):
+    agora = datetime.now(timezone.utc)
+    cache[seats_aero._COTA_KEY] = {"valor": 100, "em": agora.isoformat()}
+    asyncio.run(seats_aero.registrar_cota_restante(150))  # chamada que começou antes e terminou depois
+    assert cache[seats_aero._COTA_KEY]["valor"] == 100
+    asyncio.run(seats_aero.registrar_cota_restante(100))
+    assert cache[seats_aero._COTA_KEY]["valor"] == 100
+    asyncio.run(seats_aero.registrar_cota_restante(80))
+    assert cache[seats_aero._COTA_KEY]["valor"] == 80
+    assert asyncio.run(seats_aero.ler_cota_restante()) == 80
+
+
+@pytest.mark.parametrize("anterior", [
+    {"valor": 5, "em": (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()},  # dia anterior
+    {"valor": "5", "em": datetime.now(timezone.utc).isoformat()},                        # inválido
+    None,
+])
+def test_cota_do_dia_anterior_e_substituida(cache, anterior):
+    if anterior is not None:
+        cache[seats_aero._COTA_KEY] = anterior
+    asyncio.run(seats_aero.registrar_cota_restante(800))
+    assert cache[seats_aero._COTA_KEY]["valor"] == 800
+    assert asyncio.run(seats_aero.ler_cota_restante()) == 800
+
+
+def test_cota_em_memoria_tambem_guarda_o_minimo_do_dia(cache, monkeypatch):
+    async def _quebra(*a, **k):
+        raise RuntimeError("redis fora")
+
+    monkeypatch.setattr(seats_aero, "cache_get", _quebra)
+    monkeypatch.setattr(seats_aero, "cache_set", _quebra)
+    asyncio.run(seats_aero.registrar_cota_restante(90))
+    asyncio.run(seats_aero.registrar_cota_restante(120))
+    assert asyncio.run(seats_aero.ler_cota_restante()) == 90
+
+
+def test_rate_limit_explorar_e_por_usuario(client, monkeypatch):
+    from app.middleware import rate_limit
+
+    contadores: dict[str, int] = {}
+
+    async def _incr(key, ttl):
+        contadores[key] = contadores.get(key, 0) + 1
+        return contadores[key]
+
+    monkeypatch.setattr(rate_limit, "cache_incr", _incr)
+    monkeypatch.setattr(rate_limit, "time", types.SimpleNamespace(time=lambda: 1_800_000_000.0))  # minuto fixo
+    ana, bia, caio = (str(uuid.uuid4()) for _ in range(3))
+
+    def _post(sub, ip):
+        return client.post("/api/explorar", json=_body(),
+                           headers={**_headers(sub=sub), "x-forwarded-for": ip}).status_code
+
+    # dois usuários no mesmo IP: 6 para cada um
+    for _ in range(6):
+        assert _post(ana, "10.0.0.1") == 200
+        assert _post(bia, "10.0.0.1") == 200
+    assert _post(ana, "10.0.0.1") == 429
+    assert _post(bia, "10.0.0.1") == 429
+    # o mesmo usuário em dois IPs divide os 6
+    for i in range(6):
+        assert _post(caio, f"10.0.0.{2 + i % 2}") == 200
+    assert _post(caio, "10.0.0.3") == 429
+    assert _post(caio, "10.0.0.9") == 429
+    # busca continua por IP, como antes
+    client.post("/api/busca", json={"origem": "GRU", "destino": "MIA", "data_ida": D0.isoformat()},
+                headers={**_headers(sub=ana), "x-forwarded-for": "10.0.0.1"})
+    minuto = int(1_800_000_000 // 60)
+    assert contadores[f"ratelimit:busca:10.0.0.1:{minuto}"] == 1
+    assert contadores[f"ratelimit:explorar:u:{ana}:{minuto}"] == 7
+    # sem token válido, o explorar cai no IP
+    r = client.post("/api/explorar", json=_body(), headers={"x-forwarded-for": "10.0.0.5"})
+    assert r.status_code == 401 and contadores[f"ratelimit:explorar:10.0.0.5:{minuto}"] == 1
+
+
+@pytest.mark.parametrize("corpo", [{"hasMore": False}, {"data": None}, {"data": {"x": 1}}])
+def test_seats_aero_sem_lista_data_na_primeira_pagina_falha(client, monkeypatch, corpo):
+    from app.services import orquestrador
+
+    monkeypatch.setattr(settings, "fontes_disponibilidade", "seats_aero")
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+    gravado: dict = {}
+
+    async def _set(key, value, ttl=900):
+        gravado[key] = value
+
+    async def _get_cache(key):
+        return None
+
+    monkeypatch.setattr(orquestrador, "cache_set", _set)
+    monkeypatch.setattr(orquestrador, "cache_get", _get_cache)
+
+    async def _get(self, url, params=None, headers=None):
+        return _Resp(corpo)
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    consulta = ConsultaFonte(origens=("GRU",), destinos=("MIA",), data_ida=D0, data_fim=D0, cabine=Cabine.ECONOMICA)
+    with pytest.raises(ValueError):
+        asyncio.run(seats_aero.SeatsAeroAdapter().buscar_varios(consulta))
+    # /api/busca: a fonte entra como falha e nada vai para o cache
+    r = client.post("/api/busca", json={"origem": "GRU", "destino": "MIA", "data_ida": D0.isoformat()},
+                    headers=_headers())
+    assert r.status_code == 200 and r.json()["fontes_com_falha"] == ["seats_aero"]
+    assert gravado == {}
+
+
+def test_seats_aero_sem_lista_data_em_pagina_seguinte_vira_parcial(cache, monkeypatch):
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+    n = {"v": 0}
+
+    async def _get(self, url, params=None, headers=None):
+        n["v"] += 1
+        if n["v"] == 1:
+            return _Resp({"data": [_item("a", "GRU", "LIS")], "hasMore": True, "cursor": 7})
+        return _Resp({"hasMore": False})
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    consulta = ConsultaFonte(origens=("GRU",), destinos=("LIS",), data_ida=D0, data_fim=D0, cabine=Cabine.EXECUTIVA)
+    r = asyncio.run(seats_aero.SeatsAeroAdapter().buscar_varios(consulta))
+    assert n["v"] == 2 and len(r.ofertas) == 1 and r.falha_parcial is True
+
+
+def test_item_sem_rota_em_modo_lista_marca_falha_parcial(cache, monkeypatch):
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+    itens = [_item("a", "GRU", "LIS")]
+
+    async def _get(self, url, params=None, headers=None):
+        return _Resp({"data": itens, "hasMore": False})
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    lista = ConsultaFonte(origens=("GRU",), destinos=("LIS", "MAD"), data_ida=D0, data_fim=D0, cabine=Cabine.EXECUTIVA)
+    r = asyncio.run(seats_aero.SeatsAeroAdapter().buscar_varios(lista))
+    assert len(r.ofertas) == 1 and r.falha_parcial is False  # tudo com rota: completo
+    itens.append(_item("b", "GRU", None))
+    r = asyncio.run(seats_aero.SeatsAeroAdapter().buscar_varios(lista))
+    assert len(r.ofertas) == 1 and r.falha_parcial is True
+    # rota única: Route incompleto usa o aeroporto pedido e não é descarte
+    unica = ConsultaFonte(origens=("GRU",), destinos=("LIS",), data_ida=D0, data_fim=D0, cabine=Cabine.EXECUTIVA)
+    r = asyncio.run(seats_aero.SeatsAeroAdapter().buscar_varios(unica))
+    assert len(r.ofertas) == 2 and r.falha_parcial is False
+
+
+def test_descarta_fora_do_periodo_e_repetidas_entre_janelas(client, cache, monkeypatch):
+    fim = D0 + timedelta(days=40)  # 2 janelas
+
+    def _gerar(consulta):
+        return ResultadoFonte(ofertas=[
+            _of("LIS", D0 + timedelta(days=35)),  # a mesma oferta vem nas duas janelas
+            _of("LIS", D0 - timedelta(days=1)),   # antes do período
+            _of("LIS", fim + timedelta(days=1)),  # depois do período
+        ])
+
+    monkeypatch.setattr(_Fonte, "gerar", staticmethod(_gerar))
+    r = client.post("/api/explorar", json=_body(regiao=None, destinos=["LIS"], data_fim=fim.isoformat()),
+                    headers=_headers())
+    assert r.status_code == 200 and len(_Fonte.chamadas) == 2
+    (lis,) = r.json()["destinos"]
+    assert [p["data"] for p in lis["por_data"]] == [(D0 + timedelta(days=35)).isoformat()]
+    assert client.logs[0][1] == 1  # type: ignore[attr-defined]
+
+
+def test_repetidas_fica_a_vista_mais_recente():
+    antiga, nova = _of("LIS", D0), _of("LIS", D0)
+    antiga.atualizado_em = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    nova.atualizado_em = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    outra = _of("LIS", D0, milhas=9999)  # milhas diferentes: não é repetida
+    r = svc.no_periodo_sem_repetidas([antiga, nova, outra], D0, D0)
+    assert len(r) == 2 and nova in r and antiga not in r

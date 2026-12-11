@@ -3,7 +3,7 @@ Explorar destinos: origem(ns) × região ou lista de destinos × intervalo de da
 
 Fatia a consulta em chamadas ao adapter com listas separadas por vírgula
 (grupos de até 15 destinos × janelas de até 31 dias), roda no máximo 4 em
-paralelo dentro de um orçamento total, valora todas as ofertas de uma vez e
+paralelo dentro de um prazo total, valora todas as ofertas de uma vez e
 resume por destino (melhor do período) e por data (melhor do dia).
 
 Mesmas regras de robustez do orquestrador: chamada que falha ou estoura o
@@ -36,11 +36,15 @@ logger = logging.getLogger(__name__)
 GRUPO_MAX_DESTINOS = 15
 JANELA_MAX_DIAS = 31
 CONCORRENCIA_MAX = 4
-# Orçamento do endpoint inteiro (a função na Vercel tem maxDuration 60 s). As
-# chamadas às fontes param RESERVA_FINAL_S antes, para sobrar tempo para
-# valoração, cache e log.
-ORCAMENTO_TOTAL_S = 45.0
-RESERVA_FINAL_S = 7.0
+# Prazo absoluto do POST /api/explorar, contado do início do handler (a função
+# na Vercel tem maxDuration 60 s). Etapas dentro dele:
+# - fontes: até ORCAMENTO_FONTES_S desde o início;
+# - valoração: até o prazo menos RESERVA_POS_VALORACAO_S (senão 504);
+# - cache_set: no máximo CACHE_TIMEOUT_S; log: min(5, restante - 1) ou pulado.
+PRAZO_TOTAL_S = 50.0
+ORCAMENTO_FONTES_S = 38.0
+RESERVA_POS_VALORACAO_S = 4.0
+CACHE_TIMEOUT_S = 2.0
 # Chamada que só começaria com menos que isto de orçamento nem é feita (falha).
 _ORCAMENTO_MIN_CHAMADA_S = 2.0
 # Folga sobre o orçamento passado ao adapter antes de cancelar a chamada (o
@@ -54,6 +58,16 @@ MSG_COTA_BAIXA = (
     "Cota diária da fonte quase no fim; a exploração fica bloqueada para preservar "
     "as cotações. Tente após 21h (horário de Brasília)."
 )
+
+
+MSG_PRAZO_VALORACAO = (
+    "A exploração passou do tempo limite ao calcular os valores em R$. "
+    "Tente de novo em instantes ou reduza o intervalo de datas ou a lista de destinos."
+)
+
+
+class PrazoEsgotado(Exception):
+    """A valoração não terminou dentro do prazo total do endpoint."""
 
 
 class CotaInsuficiente(Exception):
@@ -74,6 +88,11 @@ class ResultadoExplorar:
     fontes_truncadas: list[str] = field(default_factory=list)
     cota_restante: Optional[int] = None
     total_ofertas: int = 0
+
+
+def prazo_final(inicio: float) -> float:
+    """Instante (loop.time()) em que o POST /api/explorar precisa ter respondido."""
+    return inicio + PRAZO_TOTAL_S
 
 
 def segundos_ate_reset_cota(agora: Optional[datetime] = None) -> int:
@@ -169,14 +188,20 @@ async def _executar(
     tarefas = [asyncio.create_task(_uma(a, c)) for a, c in pares]
     if not tarefas:
         return []
-    # Rede de segurança: o que ainda estiver rodando depois do prazo (mais a folga)
-    # é cancelado e conta como falha da fonte.
-    espera = max(0.0, prazo - loop.time()) + _FOLGA_CANCELAMENTO_S + 0.5
-    _, pendentes = await asyncio.wait(tarefas, timeout=espera)
-    for t in pendentes:
-        t.cancel()
-    if pendentes:
-        await asyncio.gather(*pendentes, return_exceptions=True)
+    try:
+        # Rede de segurança: o que ainda estiver rodando depois do prazo (mais a
+        # folga) é cancelado e conta como falha da fonte.
+        espera = max(0.0, prazo - loop.time()) + _FOLGA_CANCELAMENTO_S + 0.5
+        await asyncio.wait(tarefas, timeout=espera)
+    finally:
+        # Também quando o próprio explorar é cancelado (cliente desistiu, função
+        # encerrada): nenhuma chamada à fonte pode seguir gastando cota sozinha.
+        # O CancelledError de fora continua propagando depois do recolhimento.
+        pendentes = [t for t in tarefas if not t.done()]
+        for t in pendentes:
+            t.cancel()
+        if pendentes:
+            await asyncio.gather(*pendentes, return_exceptions=True)
 
     resultados: list[tuple[BaseAdapter, "ResultadoFonte | Exception"]] = []
     for (adapter, _), tarefa in zip(pares, tarefas):
@@ -216,6 +241,23 @@ def _cidade_pais(iata: str) -> tuple[str, str]:
     except Exception:  # noqa: BLE001
         info = {}
     return (info.get("city") or iata), (info.get("country") or "")
+
+
+def no_periodo_sem_repetidas(ofertas: list[Oferta], inicio: date, fim: date) -> list[Oferta]:
+    """
+    Descarta ofertas com data fora de [inicio, fim] e repetidas entre chamadas
+    (mesmo programa, rota, data, cabine, milhas e taxas); entre repetidas, fica
+    a vista mais recentemente pela fonte.
+    """
+    unicas: dict[tuple, Oferta] = {}
+    for o in ofertas:
+        if not (inicio <= o.data_ida <= fim):
+            continue
+        chave = (o.programa, o.origem, o.destino, o.data_ida, o.cabine, o.milhas, o.taxas_valor, o.taxas_moeda)
+        atual = unicas.get(chave)
+        if atual is None or o.atualizado_em > atual.atualizado_em:
+            unicas[chave] = o
+    return list(unicas.values())
 
 
 def resumir(ofertas: list[Oferta]) -> list[DestinoResumo]:
@@ -288,14 +330,18 @@ def _ler_cache(cached: object, destinos: list[str]) -> Optional[ResultadoExplora
 
 # ── Fluxo principal ──────────────────────────────────────────────────────────
 
-async def explorar_destinos(req: ExplorarRequest, session: AsyncSession) -> ResultadoExplorar:
+async def explorar_destinos(
+    req: ExplorarRequest, session: AsyncSession, inicio: Optional[float] = None
+) -> ResultadoExplorar:
     """
+    `inicio` = loop.time() do início do handler (o prazo total conta dali).
     Levanta CotaInsuficiente se a cota conhecida da fonte estiver abaixo do
-    mínimo. Sem fonte que aceite listas, devolve fontes_consultadas vazio
-    (o endpoint responde 503).
+    mínimo e PrazoEsgotado se a valoração não couber no prazo. Sem fonte que
+    aceite listas, devolve fontes_consultadas vazio (o endpoint responde 503).
     """
     loop = asyncio.get_running_loop()
-    inicio = loop.time()
+    inicio = loop.time() if inicio is None else inicio
+    prazo = prazo_final(inicio)
     adapters = fontes_exploracao()
     destinos = req.destinos_efetivos
 
@@ -304,13 +350,19 @@ async def explorar_destinos(req: ExplorarRequest, session: AsyncSession) -> Resu
     # Cache primeiro: resultado em cache não gasta cota da fonte, então não há
     # motivo para recusá-lo quando a cota está baixa.
     key = _cache_key(req, destinos)
-    cached = await cache_get(key)
+    try:
+        cached = await asyncio.wait_for(cache_get(key), timeout=CACHE_TIMEOUT_S)
+    except Exception as exc:  # noqa: BLE001 — Redis lento ou fora: segue sem cache
+        logger.warning("[explorar] leitura do cache falhou (%s)", type(exc).__name__)
+        cached = None
     if cached is not None:
         resultado = _ler_cache(cached, destinos)
         if resultado is not None:
             resultado.cota_restante = cota
             return resultado
 
+    # A checagem é feita uma vez, antes do lote: um lote pode passar do mínimo em
+    # até 24 chamadas (8 consultas × 3 páginas), o que é aceitável com mínimo de 100.
     if cota is not None and cota < settings.explorar_cota_minima:
         raise CotaInsuficiente(cota)
 
@@ -321,8 +373,8 @@ async def explorar_destinos(req: ExplorarRequest, session: AsyncSession) -> Resu
     consultas = fatiar(req.origens, destinos, req.data_ida, req.data_fim, req.cabine)
     logger.info("[explorar] %s -> %d destinos, %d chamadas por fonte via %s",
                 req.origens, len(destinos), len(consultas), [a.nome for a in adapters])
-    prazo = inicio + ORCAMENTO_TOTAL_S - RESERVA_FINAL_S
-    resultados = await _executar(adapters, consultas, prazo)
+    prazo_fontes = min(inicio + ORCAMENTO_FONTES_S, prazo - RESERVA_POS_VALORACAO_S)
+    resultados = await _executar(adapters, consultas, prazo_fontes)
 
     todas: list[Oferta] = []
     com_falha: list[str] = []
@@ -342,31 +394,47 @@ async def explorar_destinos(req: ExplorarRequest, session: AsyncSession) -> Resu
             cotas.append(resultado.cota_restante)
         todas.extend(resultado.ofertas)
 
-    # Só o que foi pedido: a fonte devolve a rota no item, e o ranking é por destino consultado.
+    # Só o que foi pedido: a fonte devolve rota e data no item, e o ranking é por
+    # destino consultado dentro do período.
+    todas = no_periodo_sem_repetidas(todas, req.data_ida, req.data_fim)
     origens_set, destinos_set = set(req.origens), set(destinos)
     todas = [o for o in todas if o.origem in origens_set and o.destino in destinos_set]
     if req.programas:
         slugs = set(req.programas)
         todas = [o for o in todas if o.programa in slugs]
 
-    todas = await valorar_ofertas(session, todas)  # uma chamada só, com tudo
+    # Uma chamada só, com tudo, dentro do prazo (sobrando a reserva para cache e log).
+    try:
+        todas = await asyncio.wait_for(
+            valorar_ofertas(session, todas), timeout=prazo - loop.time() - RESERVA_POS_VALORACAO_S,
+        )
+    except asyncio.TimeoutError as exc:
+        logger.error("[explorar] valoração estourou o prazo total (%d ofertas)", len(todas))
+        raise PrazoEsgotado(MSG_PRAZO_VALORACAO) from exc
     resumos = resumir(todas)
     consultadas = [a.nome for a in adapters]
     logger.info("[explorar] concluido ofertas=%d destinos=%d falhas=%s truncadas=%s",
                 len(todas), len(resumos), com_falha, truncadas)
 
     # Resultado com falha não vai para o cache: seria servido por 15 min como completo.
-    if not com_falha:
-        await cache_set(
-            key,
-            {
-                "destinos": [r.model_dump(mode="json") for r in resumos],
-                "fontes_consultadas": consultadas,
-                "fontes_truncadas": truncadas,
-                "total_ofertas": len(todas),
-            },
-            ttl=CACHE_TTL_S,
-        )
+    timeout_cache = min(CACHE_TIMEOUT_S, prazo - loop.time())
+    if not com_falha and timeout_cache > 0:
+        try:
+            await asyncio.wait_for(
+                cache_set(
+                    key,
+                    {
+                        "destinos": [r.model_dump(mode="json") for r in resumos],
+                        "fontes_consultadas": consultadas,
+                        "fontes_truncadas": truncadas,
+                        "total_ofertas": len(todas),
+                    },
+                    ttl=CACHE_TTL_S,
+                ),
+                timeout=timeout_cache,
+            )
+        except Exception as exc:  # noqa: BLE001 — sem cache, a resposta segue
+            logger.warning("[explorar] gravação no cache falhou (%s)", type(exc).__name__)
 
     return ResultadoExplorar(
         destinos=resumos,

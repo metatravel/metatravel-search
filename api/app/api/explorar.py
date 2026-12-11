@@ -3,7 +3,7 @@ Explorar destinos (POST /api/explorar) e regiões curadas (GET /api/regioes).
 A fonte de dados fica atrás de app.adapters; este módulo não conhece fornecedor.
 """
 import asyncio
-from contextlib import suppress
+import logging
 from typing import Optional
 from uuid import UUID
 
@@ -18,11 +18,16 @@ from app.schemas.explorar import AeroportoRegiaoOut, ExplorarRequest, ExplorarRe
 from app.services.explorar import (
     MSG_COTA_BAIXA,
     CotaInsuficiente,
+    PrazoEsgotado,
     explorar_destinos,
+    prazo_final,
     segundos_ate_reset_cota,
 )
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
+
+_LOG_TIMEOUT_MAX_S = 5.0
 
 # Dado estático: monta uma vez por instância.
 _REGIOES_OUT: list[RegiaoOut] = [
@@ -55,10 +60,7 @@ async def _gravar_log(req: ExplorarRequest, user_id: Optional[UUID], total: int)
             total_ofertas=total,
         )
         session.add(log)
-        try:
-            await session.commit()
-        except Exception as exc:
-            print(f"[explorar_log] erro ao gravar: {exc}")
+        await session.commit()  # falha sobe para o endpoint, que registra e segue
 
 
 @router.post("/api/explorar", response_model=ExplorarResponse)
@@ -67,14 +69,18 @@ async def explorar(
     session: AsyncSession = Depends(get_session),
     user_id: UUID = Depends(require_cotador),
 ) -> ExplorarResponse:
+    loop = asyncio.get_running_loop()
+    inicio = loop.time()  # o prazo total (PRAZO_TOTAL_S) conta daqui
     try:
-        resultado = await explorar_destinos(req, session)
+        resultado = await explorar_destinos(req, session, inicio=inicio)
     except CotaInsuficiente:
         raise HTTPException(
             status_code=429,
             detail=MSG_COTA_BAIXA,
             headers={"Retry-After": str(segundos_ate_reset_cota())},
         )
+    except PrazoEsgotado as exc:
+        raise HTTPException(status_code=504, detail=str(exc))
     if not resultado.cache_hit and not resultado.fontes_consultadas:
         raise HTTPException(
             status_code=503,
@@ -82,10 +88,16 @@ async def explorar(
         )
 
     # Grava o log antes de responder: em serverless uma task solta pode nunca rodar.
-    # Falha no log não derruba a exploração.
+    # Cabe no prazo total (com 1 s de folga) ou é pulado; falha não derruba a exploração.
     if not resultado.cache_hit:
-        with suppress(Exception):
-            await asyncio.wait_for(_gravar_log(req, user_id, resultado.total_ofertas), timeout=5)
+        timeout_log = min(_LOG_TIMEOUT_MAX_S, prazo_final(inicio) - loop.time() - 1.0)
+        if timeout_log <= 0:
+            logger.warning("[explorar] log em buscas_log pulado: sem tempo no prazo total")
+        else:
+            try:
+                await asyncio.wait_for(_gravar_log(req, user_id, resultado.total_ofertas), timeout=timeout_log)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("[explorar] log em buscas_log falhou (%s): %s", type(exc).__name__, exc)
 
     return ExplorarResponse(
         origens=req.origens,

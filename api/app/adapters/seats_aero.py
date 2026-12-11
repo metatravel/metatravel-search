@@ -123,9 +123,24 @@ def _parse_visto_em(item: dict) -> datetime | None:
 
 # ── Cota diária (X-RateLimit-Remaining) ──────────────────────────────────────
 # Toda resposta do seats.aero informa quantas chamadas restam no dia (reset à
-# meia-noite UTC = 21h de Brasília). O último valor visto fica no Redis para o
-# /api/explorar decidir se ainda pode gastar cota; sem Redis, vale o valor em
-# memória desta instância. Falha do Redis nunca derruba a busca.
+# meia-noite UTC = 21h de Brasília). O Redis guarda o MÍNIMO visto no dia UTC
+# (seats_aero:cota_restante) para o /api/explorar decidir se ainda pode gastar
+# cota; sem Redis, vale o mínimo em memória desta instância. Falha do Redis
+# nunca derruba a busca.
+#
+# Mínimo do dia, e não "último gravado": instâncias e chamadas em paralelo
+# terminam fora de ordem, e uma chamada que começou antes (cota maior) não pode
+# sobrescrever uma cota mais baixa já registrada. Dentro do dia a cota só cai,
+# então o mínimo é o valor mais recente de verdade.
+#
+# A operação ler-comparar-gravar NÃO é atômica: duas gravações simultâneas
+# podem se cruzar e a maior vencer até a próxima gravação. A janela é de
+# milissegundos e aceitável, porque a cota mínima do explorar é uma proteção
+# suave (folga de 100 chamadas), não um limite rígido.
+#
+# Uma gravação por chamada ao adapter (com o menor valor das páginas dela), e
+# não uma por resposta: cada gravação custa um GET e um SET no Redis, e por
+# página isso somaria latência dentro do orçamento da paginação.
 _COTA_KEY = "seats_aero:cota_restante"
 _COTA_TIMEOUT_REDIS_S = 0.8
 _cota_mem: dict = {"valor": None, "em": None}
@@ -150,51 +165,69 @@ def _inicio_do_dia_utc(agora: datetime) -> datetime:
     return agora.replace(hour=0, minute=0, second=0, microsecond=0)
 
 
+def _cota_gravada(bruto: object) -> Optional[tuple[datetime, int]]:
+    """(em, valor) de uma entrada do Redis, ou None se o formato for inválido."""
+    if not isinstance(bruto, dict):
+        return None
+    valor, em = bruto.get("valor"), bruto.get("em")
+    if not isinstance(valor, int) or isinstance(valor, bool) or not isinstance(em, str):
+        return None
+    try:
+        dt = datetime.fromisoformat(em.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)), valor
+
+
+def _vale_hoje(em: Optional[datetime], agora: datetime) -> bool:
+    return em is not None and em >= _inicio_do_dia_utc(agora)
+
+
+async def _gravar_minimo_no_redis(valor: int, agora: datetime) -> None:
+    atual = _cota_gravada(await cache_get(_COTA_KEY))
+    if atual is not None and _vale_hoje(atual[0], agora) and atual[1] <= valor:
+        return  # já há cota igual ou menor hoje: não sobrescreve com uma maior
+    # Expira no reset (meia-noite UTC): depois disso o valor não vale mais.
+    ttl = max(60, int((_inicio_do_dia_utc(agora) + timedelta(days=1) - agora).total_seconds()))
+    await cache_set(_COTA_KEY, {"valor": valor, "em": agora.isoformat()}, ttl=ttl)
+
+
 async def registrar_cota_restante(valor: int, timeout_s: float = _COTA_TIMEOUT_REDIS_S) -> None:
     """
-    Grava a cota em memória e no Redis ({valor, em: ISO UTC}), com expiração no
-    próximo reset. timeout_s limita a espera pelo Redis (sem tempo, só memória).
+    Registra a cota vista com a regra do mínimo do dia UTC, em memória e no
+    Redis ({valor, em: ISO UTC}). timeout_s limita a espera pelo Redis (leitura
+    e gravação juntas); sem tempo, só a memória é atualizada.
     """
     agora = datetime.now(timezone.utc)
-    _cota_mem["valor"], _cota_mem["em"] = valor, agora
+    if not (_vale_hoje(_cota_mem["em"], agora) and _cota_mem["valor"] is not None and _cota_mem["valor"] <= valor):
+        _cota_mem["valor"], _cota_mem["em"] = valor, agora
     timeout_s = min(timeout_s, _COTA_TIMEOUT_REDIS_S)
     if timeout_s < 0.05:
         return
-    ttl = max(60, int((_inicio_do_dia_utc(agora) + timedelta(days=1) - agora).total_seconds()))
     try:
-        await asyncio.wait_for(
-            cache_set(_COTA_KEY, {"valor": valor, "em": agora.isoformat()}, ttl=ttl),
-            timeout=timeout_s,
-        )
+        await asyncio.wait_for(_gravar_minimo_no_redis(valor, agora), timeout=timeout_s)
     except Exception as exc:  # noqa: BLE001 — a cota é informativa
         print(f"[seats_aero] cota não gravada no Redis: {type(exc).__name__}")
 
 
 async def ler_cota_restante() -> Optional[int]:
     """
-    Último X-RateLimit-Remaining conhecido (o mais recente entre Redis e memória).
-    Valor visto antes da meia-noite UTC de hoje já não vale (a cota renovou) → None.
+    Menor X-RateLimit-Remaining visto hoje (dia UTC), entre Redis e memória.
+    Valor de antes da meia-noite UTC já não vale (a cota renovou) → None.
     """
     candidatos: list[tuple[datetime, int]] = []
     try:
         bruto = await asyncio.wait_for(cache_get(_COTA_KEY), timeout=_COTA_TIMEOUT_REDIS_S)
     except Exception:  # noqa: BLE001
         bruto = None
-    if isinstance(bruto, dict):
-        valor, em = bruto.get("valor"), bruto.get("em")
-        if isinstance(valor, int) and not isinstance(valor, bool) and isinstance(em, str):
-            try:
-                dt = datetime.fromisoformat(em.replace("Z", "+00:00"))
-                candidatos.append((dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc), valor))
-            except ValueError:
-                pass
+    gravada = _cota_gravada(bruto)
+    if gravada is not None:
+        candidatos.append(gravada)
     if _cota_mem["valor"] is not None and _cota_mem["em"] is not None:
         candidatos.append((_cota_mem["em"], _cota_mem["valor"]))
-    inicio = _inicio_do_dia_utc(datetime.now(timezone.utc))
-    frescos = [c for c in candidatos if c[0] >= inicio]
-    if not frescos:
-        return None
-    return max(frescos, key=lambda c: c[0])[1]
+    agora = datetime.now(timezone.utc)
+    hoje = [valor for em, valor in candidatos if _vale_hoje(em, agora)]
+    return min(hoje) if hoje else None
 
 
 class SeatsAeroAdapter(BaseAdapter):
@@ -268,7 +301,9 @@ class SeatsAeroAdapter(BaseAdapter):
                             cotas.append(cota)
                         resp.raise_for_status()
                         data = resp.json()
-                        if not isinstance(data, dict) or not isinstance(data.get("data", []), list):
+                        # Sem a chave "data" (ou com "data" que não é lista) é formato
+                        # inválido, não "zero resultados": senão iria para o cache como completo.
+                        if not isinstance(data, dict) or not isinstance(data.get("data"), list):
                             raise ValueError("resposta do seats.aero em formato inesperado")
                     except (httpx.HTTPError, asyncio.TimeoutError, ValueError) as exc:
                         if pagina_n == 0:
@@ -282,7 +317,7 @@ class SeatsAeroAdapter(BaseAdapter):
                         print(f"[seats_aero] página {pagina_n + 1} falhou ({type(exc).__name__}); resultado parcial")
                         falha_parcial = True
                         break
-                    pagina = data.get("data") or []
+                    pagina = data["data"]
                     recebidos += len(pagina)
                     for item in pagina:
                         ident = str(item.get("ID") or "")
@@ -310,15 +345,25 @@ class SeatsAeroAdapter(BaseAdapter):
         if cota_final is not None:
             await registrar_cota_restante(cota_final, timeout_s=_sobra() - 0.2)
 
-        ofertas = self._parse({"data": itens}, consulta)
+        ofertas, sem_rota = self._parse_com_descartes({"data": itens}, consulta)
+        if sem_rota:
+            # Com listas, item sem Route completo não tem rota conhecida: o resultado
+            # não é completo e não pode ir para o cache como se fosse.
+            print(f"[seats_aero] {sem_rota} item(ns) sem Route.OriginAirport/DestinationAirport descartado(s)")
+            falha_parcial = True
         print(f"[seats_aero] ok, total={len(ofertas)} truncado={truncado} falha_parcial={falha_parcial}")
         return ResultadoFonte(
             ofertas=ofertas, truncado=truncado, falha_parcial=falha_parcial, cota_restante=cota_final,
         )
 
     def _parse(self, data: dict, consulta: ConsultaFonte) -> list[Oferta]:
+        return self._parse_com_descartes(data, consulta)[0]
+
+    def _parse_com_descartes(self, data: dict, consulta: ConsultaFonte) -> tuple[list[Oferta], int]:
+        """Ofertas e quantos itens disponíveis foram descartados por falta de rota no Route."""
         prefix = _CABINE_PREFIX[consulta.cabine]
         ofertas: list[Oferta] = []
+        sem_rota = 0
         # Com um aeroporto de cada lado, um Route incompleto ainda identifica a
         # rota. Com listas, origem/destino vêm SÓ do Route: usar a string da
         # lista ("LIS,MAD") como aeroporto seria inventar a rota.
@@ -337,7 +382,8 @@ class SeatsAeroAdapter(BaseAdapter):
                 origem = route.get("OriginAirport") or origem_padrao
                 destino = route.get("DestinationAirport") or destino_padrao
                 if not origem or not destino:
-                    raise ValueError("item sem Route.OriginAirport/DestinationAirport")
+                    sem_rota += 1
+                    continue
                 cia = route.get("Source") or "??"
                 source_slug = SOURCE_SLUG_MAP.get(cia.lower(), cia.lower())
 
@@ -379,7 +425,7 @@ class SeatsAeroAdapter(BaseAdapter):
                 print(f"[seats_aero] parse skip: {exc}")
                 continue
 
-        return ofertas
+        return ofertas, sem_rota
 
     async def detalhar_voos(
         self, origem: str, destino: str, data: str, cabine: str, programa: str
