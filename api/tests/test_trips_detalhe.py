@@ -310,8 +310,11 @@ def test_link_generico_de_emirates_e_finnair_ganha_a_rota():
     assert req["segments"][0]["departure"] == "GIG" and req["segments"][0]["arrival"] == "DXB"
     ay = f("https://www.finnair.com/en", "GRU", "HEL", "2027-02-01", "economica")
     assert '"origin":"GRU"' in unquote(ay) and '"destination":"HEL"' in unquote(ay)
-    # e o link do seats.aero que já tem a rota (codificada) não é trocado por outro diferente
-    assert f(ek, "GIG", "DXB", "2027-02-01", "economica") == ek
+    # link da Emirates que já leva a rota em base64 é preservado como veio (com parâmetros extras)
+    original = ek + "&utm_source=seatsaero"
+    assert f(original, "GIG", "DXB", "2027-02-01", "executiva") == original
+    # mas se a rota em base64 for outra, é trocado
+    assert f(original, "GRU", "DXB", "2027-02-01", "economica") != original
 
 
 def test_link_sem_data_nao_quebra():

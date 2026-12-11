@@ -226,6 +226,23 @@ _CODIGO_IATA = re.compile(r"(?<![A-Z])[A-Z]{3}(?![A-Z])")
 _CAMPOS_DE_ROTA = ("{o}", "{emirates_req}", "{finnair_json}")
 
 
+def _codigos_em_base64(query: str) -> set[str]:
+    """Códigos IATA dentro de parâmetros que são JSON em base64 (ex.: searchRequest da Emirates)."""
+    import base64
+    from urllib.parse import parse_qsl
+    achados: set[str] = set()
+    for _, valor in parse_qsl(query):
+        if len(valor) < 16:
+            continue
+        try:
+            bruto = base64.b64decode(valor + "=" * (-len(valor) % 4), validate=False).decode("utf-8")
+        except (ValueError, UnicodeDecodeError):
+            continue
+        if bruto.lstrip().startswith(("{", "[")):
+            achados |= set(_CODIGO_IATA.findall(bruto.upper()))
+    return achados
+
+
 def _link_com_rota(link: str, origem: str, destino: str, data: str, cabine: object) -> str:
     """
     Mantém o link do seats.aero quando ele já leva a rota (origem e destino no endereço).
@@ -238,7 +255,9 @@ def _link_com_rota(link: str, origem: str, destino: str, data: str, cabine: obje
     partes = urlparse(link)
     # Só caminho, parâmetros e fragmento contam, e só códigos de 3 letras isolados:
     # assim "ATL" em virginatlantic.com ou "LIS" em "english" não passam por rota.
-    codigos = set(_CODIGO_IATA.findall(unquote(f"{partes.path}?{partes.query}#{partes.fragment}").upper()))
+    texto = unquote(f"{partes.path}?{partes.query}#{partes.fragment}")
+    codigos = set(_CODIGO_IATA.findall(texto.upper()))
+    codigos |= _codigos_em_base64(partes.query)  # Emirates: a rota vai em JSON base64
     if origem.upper() in codigos and destino.upper() in codigos:
         return link
     host = (partes.hostname or "").lower()
