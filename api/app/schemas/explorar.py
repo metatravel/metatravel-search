@@ -2,6 +2,7 @@
 Schemas do Explorar destinos (POST /api/explorar) e das regiões (GET /api/regioes).
 Contrato: docs/contrato-p2.md.
 """
+import re
 from datetime import date
 from typing import Optional
 
@@ -14,6 +15,8 @@ from app.schemas.oferta import Cabine, Oferta
 
 MAX_ORIGENS = 3
 MAX_DESTINOS = 30
+MAX_PROGRAMAS = 40
+_SLUG_PROGRAMA = re.compile(r"^[a-z_]{1,40}$")
 
 
 class AeroportoRegiaoOut(BaseModel):
@@ -43,7 +46,10 @@ class ExplorarRequest(BaseModel):
     data_ida: date
     data_fim: date = Field(..., description=f"Fim do intervalo (inclusive), no máximo {INTERVALO_MAX_DIAS} dias após data_ida")
     cabine: Cabine = Cabine.ECONOMICA
-    programas: list[str] = Field(default_factory=list, max_length=40, description="Slugs dos programas; vazio = todos")
+    programas: list[str] = Field(
+        default_factory=list, max_length=MAX_PROGRAMAS,
+        description="Slugs dos programas (só a-z e _); vazio = todos. Slug desconhecido = 422 no endpoint",
+    )
 
     @field_validator("origens")
     @classmethod
@@ -54,6 +60,21 @@ class ExplorarRequest(BaseModel):
     @classmethod
     def destinos_unicos(cls, v: Optional[list[str]]) -> Optional[list[str]]:
         return None if v is None else _sem_duplicados(v, "destinos")
+
+    @field_validator("programas", mode="before")
+    @classmethod
+    def programas_validos(cls, v: object) -> object:
+        if not isinstance(v, list):
+            return v  # o tipo list[str] do campo recusa
+        normalizados: list[str] = []
+        for p in v:
+            if not isinstance(p, str):
+                raise ValueError("programas deve ser uma lista de slugs")
+            slug = p.strip().lower()
+            if not _SLUG_PROGRAMA.match(slug):
+                raise ValueError(f"slug de programa inválido: {slug[:40]!r} (use só a-z e _)")
+            normalizados.append(slug)
+        return _sem_duplicados(normalizados, "programas")
 
     @field_validator("regiao", mode="before")
     @classmethod

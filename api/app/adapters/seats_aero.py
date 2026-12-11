@@ -254,6 +254,7 @@ class SeatsAeroAdapter(BaseAdapter):
     nome = "seats_aero"
     timeout_s = 30.0  # orçamento total; cada página recebe o que resta dele
     aceita_listas = True  # origin_airport/destination_airport aceitam "FRA,LHR"
+    programas_conhecidos = frozenset(SOURCE_SLUG_MAP.values())
 
     def configurado(self) -> bool:
         return bool(settings.seats_aero_api_key)
@@ -281,6 +282,11 @@ class SeatsAeroAdapter(BaseAdapter):
             "cabin": CABINE_MAP[consulta.cabine],
             "take": _PAGINA,
         }
+        # Filtro de programas na origem ("A list of mileage programs to filter by.
+        # Comma-delimited if multiple, such as 'aeroplan,united'"): menos dados e
+        # menos risco de truncar. Só o explorar preenche `fontes`; a busca não.
+        if consulta.fontes:
+            params["sources"] = sources_seats_aero(consulta.fontes)
         orcamento = self.timeout_s if orcamento_s is None else min(self.timeout_s, orcamento_s)
 
         itens: list[dict] = []
@@ -589,6 +595,12 @@ _SLUG_TO_SOURCE: dict[str, str] = {
     "virgin_atlantic": "virginatlantic", "etihad": "etihad", "qantas": "qantas",
     "livelo": "livelo",
 }
+
+
+def sources_seats_aero(slugs: tuple[str, ...] | list[str]) -> str:
+    """Slugs do banco → `sources` da Cached Search, sem repetidos e em ordem alfabética
+    (estável para o mesmo conjunto). Slug sem mapeamento vai como está."""
+    return ",".join(sorted({_SLUG_TO_SOURCE.get(s, s) for s in slugs}))
 
 
 def _build_link_str(source: str, origem: str, destino: str, data: str) -> Optional[str]:

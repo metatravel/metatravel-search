@@ -51,6 +51,10 @@ class ConsultaFonte:
     data_ida: date
     data_fim: date
     cabine: Cabine
+    # Slugs de programa do nosso banco (ex.: "latam_pass"); vazio = todos. Só o
+    # /api/explorar preenche; a fonte que souber filtrar na origem usa (seats.aero:
+    # parâmetro `sources`). O filtro depois da busca continua valendo.
+    fontes: tuple[str, ...] = ()
 
     @classmethod
     def de_busca(cls, req: BuscaRequest) -> "ConsultaFonte":
@@ -70,6 +74,9 @@ class BaseAdapter(ABC):
     # True quando a fonte aceita várias origens/destinos numa chamada (buscar_varios);
     # só essas fontes atendem o /api/explorar.
     aceita_listas: bool = False
+    # Slugs de programa (do nosso banco) que a fonte sabe devolver; usado para
+    # validar o filtro de programas do /api/explorar sem consultar o banco.
+    programas_conhecidos: frozenset[str] = frozenset()
 
     def configurado(self) -> bool:
         """False quando faltam credenciais; o adapter é ignorado sem erro."""

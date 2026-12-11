@@ -197,6 +197,13 @@ def _req(**extra) -> ExplorarRequest:
     {"data_ida": (HOJE - timedelta(days=1)).isoformat()},          # passado
     {"data_fim": None},
     {"regiao": None, "destinos": ["LIS", "GRU"]},                  # origem explícita nos destinos
+    {"programas": ["latam-pass"]},                                 # slug só com a-z e _
+    {"programas": ["smiles1"]},
+    {"programas": ["smiles", "SMILES"]},                           # duplicado (após normalizar)
+    {"programas": ["a" * 41]},                                     # slug longo demais
+    {"programas": [chr(97 + i // 26) + chr(97 + i % 26) for i in range(41)]},  # mais de 40
+    {"programas": [7]},
+    {"programas": "smiles"},
 ])
 def test_explorar_validacao_422(client, extra):
     r = client.post("/api/explorar", json=_body(**extra), headers=_headers())
@@ -359,6 +366,109 @@ def test_seats_aero_monta_listas_com_virgula_e_le_rota_do_item(cache, monkeypatc
     assert rotas == [("GRU", "LIS", "tap"), ("VCP", "MAD", "flying_blue")]
     assert r.cota_restante == 812
     assert r.falha_parcial is True  # itens c, d, e descartados por falta de rota
+
+
+def _capturar_params(monkeypatch) -> list[dict]:
+    monkeypatch.setattr(settings, "seats_aero_api_key", "k")
+    chamadas: list[dict] = []
+
+    async def _get(self, url, params=None, headers=None):
+        chamadas.append(dict(params))
+        return _Resp({"data": [_item("a", "GRU", "LIS", source="latam")], "hasMore": False}, cota="812")
+
+    monkeypatch.setattr(httpx.AsyncClient, "get", _get)
+    return chamadas
+
+
+def test_seats_aero_manda_sources_mapeado_e_em_ordem_estavel(cache, monkeypatch):
+    chamadas = _capturar_params(monkeypatch)
+    base = dict(origens=("GRU",), destinos=("LIS",), data_ida=D0, data_fim=D0, cabine=Cabine.EXECUTIVA)
+    fontes = ("smiles", "latam_pass", "flying_blue", "aadvantage", "livelo", "programa_novo")
+    asyncio.run(seats_aero.SeatsAeroAdapter().buscar_varios(ConsultaFonte(**base, fontes=fontes), orcamento_s=10))
+    asyncio.run(seats_aero.SeatsAeroAdapter().buscar_varios(
+        ConsultaFonte(**base, fontes=tuple(reversed(fontes))), orcamento_s=10))
+    esperado = "american,flyingblue,latam,livelo,programa_novo,smiles"  # sem mapeamento: vai o próprio slug
+    assert [c["sources"] for c in chamadas] == [esperado, esperado]
+    assert seats_aero.sources_seats_aero(["latam_pass", "latam_pass"]) == "latam"
+
+
+def test_seats_aero_sem_programas_nao_manda_sources(cache, monkeypatch):
+    chamadas = _capturar_params(monkeypatch)
+    consulta = ConsultaFonte(origens=("GRU",), destinos=("LIS",), data_ida=D0, data_fim=D0, cabine=Cabine.EXECUTIVA)
+    asyncio.run(seats_aero.SeatsAeroAdapter().buscar_varios(consulta, orcamento_s=10))
+    assert "sources" not in chamadas[0]
+
+
+def test_busca_nunca_manda_sources(cache, monkeypatch):
+    from app.schemas.busca import BuscaRequest
+
+    chamadas = _capturar_params(monkeypatch)
+    req = BuscaRequest(origem="GRU", destino="LIS", data_ida=D0, cabine="executiva", programas=["smiles", "latam_pass"])
+    asyncio.run(seats_aero.SeatsAeroAdapter().buscar(req))
+    assert chamadas and all("sources" not in c for c in chamadas)
+
+
+def test_explorar_passa_os_programas_para_a_fonte(client):
+    r = client.post("/api/explorar", json=_body(programas=["smiles", "azul"]), headers=_headers())
+    assert r.status_code == 200, r.text
+    assert _Fonte.chamadas and all(c.fontes == ("azul", "smiles") for c, _ in _Fonte.chamadas)
+    _Fonte.chamadas.clear()
+    r = client.post("/api/explorar", json=_body(), headers=_headers())
+    assert r.status_code == 200, r.text
+    assert _Fonte.chamadas and all(c.fontes == () for c, _ in _Fonte.chamadas)
+
+
+def test_chave_de_cache_muda_com_os_programas():
+    destinos = ["LIS", "MAD"]
+    todos = svc._cache_key(_req(), destinos)
+    smiles = svc._cache_key(_req(programas=["smiles"]), destinos)
+    dois = svc._cache_key(_req(programas=["smiles", "latam_pass"]), destinos)
+    dois_invertido = svc._cache_key(_req(programas=["latam_pass", "smiles"]), destinos)
+    assert len({todos, smiles, dois}) == 3
+    assert dois == dois_invertido
+
+
+def test_programa_desconhecido_e_422(client):
+    r = client.post("/api/explorar", json=_body(programas=["smiles", "inexistente"]), headers=_headers())
+    assert r.status_code == 422
+    assert "inexistente" in r.json()["detail"] and "smiles" not in r.json()["detail"]
+    assert _Fonte.chamadas == []  # nada consultado
+
+
+def test_programa_conhecido_pela_fonte_nao_consulta_o_banco(client, monkeypatch):
+    from app.database import get_session
+    import index
+
+    validacoes: list[str] = []  # consultas de slug (WHERE slug IN ...), não as de cotação
+
+    class _SessaoContada(_Sessao):
+        async def execute(self, stmt, *a, **k):
+            sql = str(stmt)
+            if " IN " in sql:
+                validacoes.append(sql)
+            return await super().execute(stmt, *a, **k)
+
+    async def _sessao():
+        yield _SessaoContada()
+
+    index.app.dependency_overrides[get_session] = _sessao
+    monkeypatch.setattr(_Fonte, "programas_conhecidos", frozenset({"latam_pass"}))
+    r = client.post("/api/explorar", json=_body(programas=["latam_pass"]), headers=_headers())
+    assert r.status_code == 200, r.text
+    assert validacoes == []  # slug do mapa da fonte: nada de banco
+    r = client.post("/api/explorar", json=_body(programas=["latam_pass", "inexistente"]), headers=_headers())
+    assert r.status_code == 422
+    assert len(validacoes) == 1 and "slug" in validacoes[0]  # só o slug fora do mapa foi ao banco
+
+
+def test_programa_so_no_banco_e_aceito(client):
+    # "tap" não está no mapa da fonte falsa, mas está no banco (sessão falsa)
+    r = client.post("/api/explorar", json=_body(programas=["tap"]), headers=_headers())
+    assert r.status_code == 200, r.text
+
+
+def test_seats_aero_conhece_os_slugs_do_mapa():
+    assert {"smiles", "latam_pass", "livelo", "flying_blue"} <= seats_aero.SeatsAeroAdapter.programas_conhecidos
 
 
 def test_seats_aero_rota_unica_mantem_fallback_do_route(monkeypatch):

@@ -21,6 +21,7 @@ from app.services.explorar import (
     PrazoEsgotado,
     explorar_destinos,
     prazo_final,
+    programas_desconhecidos,
     segundos_ate_reset_cota,
 )
 
@@ -71,6 +72,10 @@ async def explorar(
 ) -> ExplorarResponse:
     loop = asyncio.get_running_loop()
     inicio = loop.time()  # o prazo total (PRAZO_TOTAL_S) conta daqui
+    if req.programas:
+        desconhecidos = await programas_desconhecidos(req.programas, session)
+        if desconhecidos:
+            raise HTTPException(status_code=422, detail=f"programa desconhecido: {', '.join(desconhecidos)}")
     try:
         resultado = await explorar_destinos(req, session, inicio=inicio)
     except CotaInsuficiente:

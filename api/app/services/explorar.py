@@ -19,6 +19,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.base import BaseAdapter, ConsultaFonte, ResultadoFonte
@@ -26,6 +27,7 @@ from app.adapters.registry import fontes_ativas
 from app.config import settings
 from app.data.aeroportos import dados_iata
 from app.data.regioes import aeroporto_curado
+from app.models.milhas import ProgramaMilhas
 from app.schemas.explorar import DestinoResumo, ExplorarRequest, MelhorPorData
 from app.schemas.oferta import Cabine, Oferta
 from app.services.cache import cache_get, cache_set
@@ -144,14 +146,43 @@ def _janelas(data_ida: date, data_fim: date) -> list[tuple[date, date]]:
 
 
 def fatiar(
-    origens: list[str], destinos: list[str], data_ida: date, data_fim: date, cabine: Cabine
+    origens: list[str], destinos: list[str], data_ida: date, data_fim: date, cabine: Cabine,
+    programas: list[str] | tuple[str, ...] = (),
 ) -> list[ConsultaFonte]:
-    """Uma ConsultaFonte por par (grupo de destinos × janela de datas), com todas as origens."""
+    """
+    Uma ConsultaFonte por par (grupo de destinos × janela de datas), com todas as origens.
+    `programas` (slugs do banco; vazio = todos) vai em cada consulta, ordenado e sem repetidos.
+    """
+    fontes = tuple(sorted(set(programas)))
     return [
-        ConsultaFonte(origens=tuple(origens), destinos=grupo, data_ida=ini, data_fim=fim, cabine=cabine)
+        ConsultaFonte(origens=tuple(origens), destinos=grupo, data_ida=ini, data_fim=fim, cabine=cabine,
+                      fontes=fontes)
         for grupo in _grupos(destinos)
         for ini, fim in _janelas(data_ida, data_fim)
     ]
+
+
+async def programas_desconhecidos(programas: list[str], session: AsyncSession) -> list[str]:
+    """
+    Slugs que nenhuma fonte do explorar conhece e que também não estão no banco.
+    O banco só é consultado quando sobra algum slug fora do mapa das fontes; se a consulta
+    falhar, não bloqueia (o filtro depois da busca continua garantindo o resultado).
+    """
+    conhecidos: set[str] = set()
+    for adapter in fontes_exploracao():
+        conhecidos |= adapter.programas_conhecidos
+    faltam = [p for p in programas if p not in conhecidos]
+    if not faltam:
+        return []
+    try:
+        linhas = (await session.execute(
+            select(ProgramaMilhas.slug).where(ProgramaMilhas.slug.in_(faltam))
+        )).all()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("[explorar] não foi possível conferir programas no banco: %s", exc)
+        return []
+    no_banco = {linha[0] for linha in linhas}
+    return [p for p in faltam if p not in no_banco]
 
 
 # ── Execução com concorrência e orçamento ────────────────────────────────────
@@ -372,7 +403,7 @@ async def explorar_destinos(
         logger.error("[explorar] nenhuma fonte que aceite listas de aeroportos está configurada")
         return ResultadoExplorar(destinos=[], destinos_consultados=destinos, cota_restante=cota)
 
-    consultas = fatiar(req.origens, destinos, req.data_ida, req.data_fim, req.cabine)
+    consultas = fatiar(req.origens, destinos, req.data_ida, req.data_fim, req.cabine, req.programas)
     logger.info("[explorar] %s -> %d destinos, %d chamadas por fonte via %s",
                 req.origens, len(destinos), len(consultas), [a.nome for a in adapters])
     prazo_fontes = min(inicio + ORCAMENTO_FONTES_S, prazo - RESERVA_POS_VALORACAO_S)
