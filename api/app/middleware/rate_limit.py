@@ -1,8 +1,10 @@
 """
-Rate limit por IP via Upstash Redis.
-- POST /api/busca: anônimo 10 req/min, autenticado 30 req/min
-- GET  /api/trips: anônimo 10 req/min, autenticado 30 req/min
+Rate limit por IP via Upstash Redis, com limite próprio por balde.
+- POST /api/busca:    anônimo 10 req/min, autenticado 30 req/min
+- GET  /api/trips:    anônimo 10 req/min, autenticado 30 req/min
   (cada chamada a /api/trips gera até 9 requisições ao seats.aero)
+- POST /api/explorar: 6 req/min (cada exploração faz até 8 consultas paginadas
+  à fonte e gasta a cota diária; anônimo recebe 401 de qualquer forma)
 
 Sem Redis configurado ou com Redis fora do ar, o limite é ignorado:
 indisponibilidade do cache nunca derruba a busca.
@@ -24,7 +26,20 @@ _LIMIT_AUTENTICADO = 30
 _ROTAS_LIMITADAS = {
     ("POST", "/api/busca"): "busca",
     ("GET", "/api/trips"): "trips",
+    ("POST", "/api/explorar"): "explorar",
 }
+
+# balde -> (limite anônimo, limite autenticado), por minuto
+_LIMITES: dict[str, tuple[int, int]] = {
+    "busca": (_LIMIT_ANONIMO, _LIMIT_AUTENTICADO),
+    "trips": (_LIMIT_ANONIMO, _LIMIT_AUTENTICADO),
+    "explorar": (6, 6),
+}
+
+
+def _limite(balde: str, autenticado: bool) -> int:
+    anonimo, logado = _LIMITES.get(balde, (_LIMIT_ANONIMO, _LIMIT_AUTENTICADO))
+    return logado if autenticado else anonimo
 
 
 def _get_ip(request: Request) -> str:
@@ -57,7 +72,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         ip = _get_ip(request)
         autenticado = _is_authenticated(request)
-        limite = _LIMIT_AUTENTICADO if autenticado else _LIMIT_ANONIMO
+        limite = _limite(balde, autenticado)
         minuto = int(time.time() // 60)
         key = f"ratelimit:{balde}:{ip}:{minuto}"
 
