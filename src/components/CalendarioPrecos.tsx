@@ -97,12 +97,16 @@ export function CalendarioPrecos({
           {Array.from({ length: vazias }, (_, i) => <div key={`v${i}`} aria-hidden="true" />)}
           {dias.map((d, i) => {
             const [, mes, dia] = d.data.split("-");
-            const mostrarMes = i === 0 || dia === "01";
+            // Mês em todos os dias (pedido do uso real: em períodos longos o dia sozinho confunde);
+            // no 1º dia do mês e no 1º do calendário ele fica destacado para marcar a virada.
+            const inicioMes = i === 0 || dia === "01";
             const cabecalho = (
               <div className="flex items-center justify-between gap-1">
                 <span className="text-xs font-semibold text-foreground">
                   {dia}
-                  {mostrarMes && <span className="ml-1 font-normal text-muted-foreground">{MESES[Number(mes) - 1]}</span>}
+                  <span className={inicioMes ? "ml-1 font-semibold text-foreground" : "ml-1 font-normal text-muted-foreground"}>
+                    {MESES[Number(mes) - 1]}
+                  </span>
                 </span>
                 {d.posicao != null && <Posicao n={d.posicao} />}
               </div>
