@@ -83,3 +83,43 @@ export function compararOpcoes(
   if (b.total != null) return 1;
   return a.milhas - b.milhas;
 }
+
+/**
+ * Valor em R$ de UM voo do detalhe (GET /api/trips), que traz só milhas e taxa.
+ * Usa o milheiro do programa da célula de referência (mesmo programa/rota/data);
+ * sem cotação do milheiro → null (nunca mostrar o mínimo do dia no lugar do voo).
+ * Taxa na mesma moeda estrangeira da referência usa a mesma taxa de câmbio do backend
+ * como base; detalharTotal ainda reconverte pelo câmbio turismo da tela.
+ */
+export function valorDoVoo(
+  voo: { milhas: number; taxas_valor: number; taxas_moeda: string },
+  ref: ValorInfo & { milhas: number; cotacao_milheiro_brl?: number | null },
+  cotacoes: Cotacoes | null = null,
+): ValorInfo | null {
+  if (ref.custo_total_brl == null) return null;
+  let milheiro = ref.cotacao_milheiro_brl != null ? Number(ref.cotacao_milheiro_brl) : NaN;
+  if (!Number.isFinite(milheiro) && ref.milhas > 0) {
+    milheiro = (Number(ref.custo_total_brl) - Number(ref.taxas_brl ?? 0)) / (ref.milhas / 1000);
+  }
+  if (!Number.isFinite(milheiro)) return null;
+  const milhasBrl = (Number(voo.milhas) / 1000) * milheiro;
+  const taxasValor = Number(voo.taxas_valor) || 0;
+  let taxasBrl = 0;
+  if (voo.taxas_moeda === "BRL") {
+    taxasBrl = taxasValor;
+  } else if (taxasValor > 0 && voo.taxas_moeda === ref.taxas_moeda && Number(ref.taxas_valor) > 0 && ref.taxas_brl != null) {
+    taxasBrl = taxasValor * (Number(ref.taxas_brl) / Number(ref.taxas_valor));
+  } else if (taxasValor > 0) {
+    // Moeda diferente da referência: só o câmbio turismo da tela. Sem ele, não há total
+    // confiável — devolve null em vez de somar a taxa como zero.
+    const convertida = converterParaBRL(taxasValor, voo.taxas_moeda, cotacoes);
+    if (convertida == null) return null;
+    taxasBrl = convertida;
+  }
+  return {
+    custo_total_brl: Math.round((milhasBrl + taxasBrl) * 100) / 100,
+    taxas_brl: Math.round(taxasBrl * 100) / 100,
+    taxas_valor: taxasValor,
+    taxas_moeda: voo.taxas_moeda,
+  };
+}

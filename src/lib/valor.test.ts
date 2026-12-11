@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Cotacoes } from "@/lib/cotacoes";
-import { compararOpcoes, computeTotalBrl, descricaoTotal, detalharTotal, formatBRL } from "@/lib/valor";
+import { compararOpcoes, computeTotalBrl, descricaoTotal, detalharTotal, formatBRL, valorDoVoo } from "@/lib/valor";
 
 const cotacoes: Cotacoes = { USD: 5.5, EUR: 6, GBP: 7, CAD: 4, atualizado_em: new Date() };
 
@@ -54,5 +54,55 @@ describe("descricaoTotal", () => {
     );
     expect(descricaoTotal({ custo_total_brl: 1800, taxas_brl: 300, taxas_valor: 300, taxas_moeda: "BRL" }, cotacoes))
       .toBe("R$ 1800,00. Passagem R$ 1500,00 + taxa R$ 300,00");
+  });
+});
+
+describe("valorDoVoo (detalhe de voos)", () => {
+  // Linha da tabela = menor valor do dia (LATAM GRU→MCO 01/02/2027): 40.715 pts + R$ 174,28, milheiro R$ 25.
+  const linha = {
+    milhas: 40715, custo_total_brl: 1192.16, taxas_brl: 174.28, taxas_valor: 174.28, taxas_moeda: "BRL",
+    cotacao_milheiro_brl: 25,
+  };
+
+  it("o voo promo mantém o valor da linha", () => {
+    expect(valorDoVoo({ milhas: 40715, taxas_valor: 174.28, taxas_moeda: "BRL" }, linha)?.custo_total_brl).toBe(1192.16);
+  });
+
+  it("um voo mais caro usa as próprias milhas e taxa, não o mínimo do dia", () => {
+    const v = valorDoVoo({ milhas: 127919, taxas_valor: 206.11, taxas_moeda: "BRL" }, linha);
+    expect(v?.custo_total_brl).toBe(3404.09); // 127,919 × 25 = 3197,98 + 206,11
+    expect(computeTotalBrl(v!, cotacoes)).toBe(3404.09);
+  });
+
+  it("sem cotacao_milheiro_brl deriva o milheiro da própria linha", () => {
+    const { cotacao_milheiro_brl: _ignorado, ...semCotacao } = linha;
+    // Milheiro deduzido de um total já arredondado: pode diferir em 1 centavo.
+    expect(valorDoVoo({ milhas: 127919, taxas_valor: 206.11, taxas_moeda: "BRL" }, semCotacao)?.custo_total_brl).toBeCloseTo(3404.09, 1);
+  });
+
+  it("programa sem cotação do milheiro → null (nunca mostra o valor de outro voo)", () => {
+    expect(valorDoVoo({ milhas: 50000, taxas_valor: 100, taxas_moeda: "BRL" },
+      { ...linha, custo_total_brl: null, cotacao_milheiro_brl: null })).toBeNull();
+  });
+
+  it("taxa em moeda estrangeira usa o câmbio da linha como base e é reconvertida pelo turismo", () => {
+    const usd = { milhas: 60000, custo_total_brl: 1404.45, taxas_brl: 404.45, taxas_valor: 80.89, taxas_moeda: "USD",
+      cotacao_milheiro_brl: 16.67 };
+    const v = valorDoVoo({ milhas: 90000, taxas_valor: 100, taxas_moeda: "USD" }, usd)!;
+    expect(v.taxas_brl).toBe(500); // 404,45 / 80,89 = 5,00 por USD
+    expect(computeTotalBrl(v, cotacoes)).toBeCloseTo(90 * 16.67 + 100 * 5.5, 2);
+  });
+});
+
+describe("valorDoVoo com taxa em moeda diferente da linha", () => {
+  const linhaBrl = { milhas: 40715, custo_total_brl: 1192.16, taxas_brl: 174.28, taxas_valor: 174.28, taxas_moeda: "BRL",
+    cotacao_milheiro_brl: 25 };
+  it("usa o câmbio turismo da tela", () => {
+    const v = valorDoVoo({ milhas: 40000, taxas_valor: 100, taxas_moeda: "USD" }, linhaBrl, cotacoes)!;
+    expect(v.taxas_brl).toBe(550);
+    expect(v.custo_total_brl).toBe(1550);
+  });
+  it("sem câmbio → null (nunca soma a taxa como zero)", () => {
+    expect(valorDoVoo({ milhas: 40000, taxas_valor: 100, taxas_moeda: "USD" }, linhaBrl, null)).toBeNull();
   });
 });

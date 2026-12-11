@@ -5,6 +5,8 @@ export type CabineInfo = {
   milhas: number; paradas: number; link_reserva: string | null;
   taxas_brl: number | null; taxas_valor: number; taxas_moeda: string;
   custo_total_brl: number | null;
+  /** R$ por 1.000 milhas do programa (null = programa sem cotação). Usado para valorar cada voo do detalhe. */
+  cotacao_milheiro_brl: number | null;
   preco_cash_brl: number | null;
   valor_milheiro_brl: number | null;
   economia_percentual: number | null;
@@ -31,6 +33,7 @@ export function groupOfertas(ofertas: Oferta[]): ResultRow[] {
       milhas: o.milhas, paradas: o.paradas, link_reserva: o.link_reserva,
       taxas_brl: o.taxas_brl, taxas_valor: o.taxas_valor,
       taxas_moeda: o.taxas_moeda, custo_total_brl: o.custo_total_brl,
+      cotacao_milheiro_brl: o.cotacao_milheiro_brl ?? null,
       preco_cash_brl: o.preco_cash_brl ?? null,
       valor_milheiro_brl: o.valor_milheiro_brl ?? null,
       economia_percentual: o.economia_percentual ?? null,

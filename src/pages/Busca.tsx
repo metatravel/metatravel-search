@@ -18,7 +18,7 @@ import { dataISOValida, dataLocalISO } from "@/lib/datas";
 import { formatMilhas, formatRelativeTime } from "@/lib/formato";
 import { groupOfertas, type ResultRow } from "@/lib/ofertas";
 import { CABINE_LABELS, CABINES_ORDER, PROGRAM_IATA, PROGRAM_NAMES, type Cabine } from "@/lib/programas";
-import { computeTotalBrl, formatBRL } from "@/lib/valor";
+import { computeTotalBrl, formatBRL, valorDoVoo } from "@/lib/valor";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -154,6 +154,8 @@ function TripCard({
     : null;
 
   const currentRowInfo = findRow(programa)?.cabines[activeCabine] ?? null;
+  // Total em R$ DESTE voo (milhas e taxa do voo × milheiro do programa), não o mínimo do dia da linha.
+  const valorVoo = currentRowInfo ? valorDoVoo(trip, currentRowInfo, cotacoes) : null;
 
   return (
     <div className="border-b border-border last:border-0">
@@ -210,11 +212,11 @@ function TripCard({
         <div className="flex-shrink-0 text-right space-y-0.5 min-w-[96px]">
           <p className="font-bold text-sm text-foreground">{formatMilhas(trip.milhas)}</p>
           {taxasStr && <p className="text-xs text-muted-foreground">+ {taxasStr}</p>}
-          {currentRowInfo?.custo_total_brl != null && (
-            <div className="text-sm"><TotalBrl info={currentRowInfo} cotacoes={cotacoes} /></div>
+          {valorVoo?.custo_total_brl != null && (
+            <div className="text-sm"><TotalBrl info={valorVoo} cotacoes={cotacoes} /></div>
           )}
           {trip.assentos != null && (
-            <p className="text-xs text-muted-foreground">T, {trip.assentos} assento{trip.assentos !== 1 ? "s" : ""}</p>
+            <p className="text-xs text-muted-foreground">{trip.assentos} assento{trip.assentos !== 1 ? "s" : ""}</p>
           )}
           <span className={`inline-block text-xs font-semibold px-2 py-0.5 rounded text-white ${isDireto ? "bg-green-600" : "bg-blue-500"}`}>
             {isDireto ? "Direto" : "Conexão"}
@@ -311,12 +313,15 @@ function TripCard({
             const cleanLabel = bl.label.replace(/^Book via /i, "");
             const slug = labelToProgSlug(bl.label);
             const iata = slug ? PROGRAM_IATA[slug] : null;
+            // Programa deste voo: preço DESTE itinerário. Outros programas: só temos o
+            // menor valor do dia nesse programa (pode ser outro itinerário) → "a partir de".
+            const mesmoPrograma = slug === programa;
             const matchedRow = slug ? findRow(slug) : null;
-            const rowInfo = matchedRow?.cabines[activeCabine] ?? null;
+            const rowInfo = mesmoPrograma ? valorVoo : (matchedRow?.cabines[activeCabine] ?? null);
             const fallback = slug ? extraInfo[slug] : null;
-            const milhasVal = rowInfo?.milhas ?? fallback?.milhas;
-            const taxasValorVal = rowInfo?.taxas_valor ?? fallback?.taxas_valor;
-            const taxasMoedaVal = rowInfo?.taxas_moeda ?? fallback?.taxas_moeda;
+            const milhasVal = mesmoPrograma ? trip.milhas : (matchedRow?.cabines[activeCabine]?.milhas ?? fallback?.milhas);
+            const taxasValorVal = mesmoPrograma ? trip.taxas_valor : (matchedRow?.cabines[activeCabine]?.taxas_valor ?? fallback?.taxas_valor);
+            const taxasMoedaVal = mesmoPrograma ? trip.taxas_moeda : (matchedRow?.cabines[activeCabine]?.taxas_moeda ?? fallback?.taxas_moeda);
             const hasData = milhasVal != null;
             const taxasStrBl = hasData && Number(taxasValorVal) > 0
               ? (taxasMoedaVal === "BRL" ? `R$ ${Number(taxasValorVal).toFixed(2).replace(".", ",")}` : `${taxasMoedaVal} ${Number(taxasValorVal).toFixed(2)}`)
@@ -342,6 +347,7 @@ function TripCard({
                     <div className="mt-0.5"><span className="inline-block w-3 h-3 border border-muted-foreground/30 border-t-muted-foreground rounded-full animate-spin" /></div>
                   ) : hasData ? (
                     <div className="flex items-center gap-1.5 text-muted-foreground mt-0.5">
+                      {!mesmoPrograma && <span className="text-[10px] uppercase tracking-wide">a partir de</span>}
                       <span>{formatMilhas(milhasVal!)}</span>
                       {taxasStrBl && <><span className="opacity-40">+</span><span>{taxasStrBl}</span></>}
                     </div>
@@ -450,6 +456,10 @@ function DetailModal({
             </div>
           ) : info ? (
             <div className="p-4">
+              <p className="text-xs text-muted-foreground mb-2">
+                A fonte não trouxe os voos detalhados desta cabine. Abaixo, o menor valor do dia neste programa;
+                confirme o voo no site do programa.
+              </p>
               <div className="border border-border rounded-xl p-4 space-y-3">
                 <div className="flex items-start justify-between">
                   <div>
