@@ -243,3 +243,12 @@ def test_busca_ida_e_volta_validacao(client, monkeypatch, extra, status):
     monkeypatch.setattr(mod, "buscar_passagens", _fake)
     r = client.post("/api/busca", json=dict(_BUSCA, **extra), headers=_com_papel())
     assert r.status_code == status, r.text
+
+
+def test_prepared_statements_com_nome_unico_para_o_pooler():
+    """Pooler em transaction mode: nome sequencial colide entre instâncias (DuplicatePreparedStatementError)."""
+    from app import database
+    args = database._connect_args
+    assert args["statement_cache_size"] == 0 and args["prepared_statement_cache_size"] == 0
+    n1, n2 = args["prepared_statement_name_func"](), args["prepared_statement_name_func"]()
+    assert n1 != n2 and n1.startswith("__asyncpg_") and n1.endswith("__")
