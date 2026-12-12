@@ -22,9 +22,9 @@ export function TotalBrl({ info, cotacoes, interativo = true }: {
   if (info.taxas_informadas === false) {
     const desc = descricaoTotal(info, cotacoes);
     return (
-      <span className="inline-flex items-baseline gap-1 font-bold text-green-600 dark:text-green-400" title={desc}>
+      <span className="inline-flex items-baseline gap-1 mt-valor" title={desc}>
         {formatBRL(milhasBrl)}
-        <span className="text-[10px] font-medium text-muted-foreground" aria-hidden="true">+ taxas</span>
+        <span className="text-[10px] font-semibold text-muted-foreground" aria-hidden="true">+ taxas</span>
         <span className="sr-only">{desc}</span>
       </span>
     );
@@ -32,7 +32,7 @@ export function TotalBrl({ info, cotacoes, interativo = true }: {
 
   if (!interativo) {
     return (
-      <span className="inline-flex items-center gap-0.5 font-bold text-green-600 dark:text-green-400" title={descricaoTotal(info, cotacoes)}>
+      <span className="inline-flex items-center gap-0.5 mt-valor" title={descricaoTotal(info, cotacoes)}>
         {formatBRL(total)}
         {aproximado}
         {isAproximado && <span className="sr-only">, aproximado</span>}
@@ -71,7 +71,7 @@ export function TotalBrl({ info, cotacoes, interativo = true }: {
             tabIndex={0}
             role="button"
             aria-label={descricaoTotal(info, cotacoes)}
-            className="cursor-help inline-flex items-center gap-0.5 font-bold text-green-600 dark:text-green-400 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
+            className="cursor-help inline-flex items-center gap-0.5 mt-valor rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
           >
             {formatBRL(total)}
             {aproximado}
@@ -81,7 +81,7 @@ export function TotalBrl({ info, cotacoes, interativo = true }: {
       </Tooltip>
     );
   }
-  return <span className="font-bold text-green-600 dark:text-green-400">{formatBRL(total)}</span>;
+  return <span className="mt-valor">{formatBRL(total)}</span>;
 }
 
 export default TotalBrl;

@@ -93,14 +93,14 @@ const Modal = ({ onClose, labelledBy, className, children }: Props) => {
   }, []);
 
   return createPortal(
-    <div ref={overlayRef} className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onMouseDown={onClose}>
+    <div ref={overlayRef} className="mt-veu fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4" onMouseDown={onClose}>
       <div
         ref={painelRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby={labelledBy}
         tabIndex={-1}
-        className={cn("relative bg-card border border-border shadow rounded-lg w-full outline-none", className)}
+        className={cn("mt-dialogo relative w-full outline-none", className)}
         onMouseDown={(e) => e.stopPropagation()}
       >
         {children}

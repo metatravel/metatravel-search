@@ -14,6 +14,7 @@ import Admin from "./pages/Admin";
 import DefinirSenha from "./pages/DefinirSenha";
 import NotFound from "./pages/NotFound";
 import RequireAuth from "./components/RequireAuth";
+import AppShell from "./components/mt/AppShell";
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null };
@@ -57,6 +58,7 @@ const App = () => (
       <Sonner />
       <BrowserRouter>
         <RedirecionaLinksDeAuth />
+        <AppShell>
         <Routes>
           <Route path="/" element={<Index />} />
           <Route path="/busca" element={<RequireAuth><Busca /></RequireAuth>} />
@@ -68,6 +70,7 @@ const App = () => (
           <Route path="/admin" element={<RequireAuth><Admin /></RequireAuth>} />
           <Route path="*" element={<NotFound />} />
         </Routes>
+        </AppShell>
       </BrowserRouter>
     </TooltipProvider>
   </QueryClientProvider>

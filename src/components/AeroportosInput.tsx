@@ -119,19 +119,19 @@ export function AeroportosInput({
   };
 
   return (
-    <div className={cn("space-y-1 relative", className)} ref={containerRef}>
-      {label && <label htmlFor={inputId} className="text-xs font-medium text-muted-foreground">{label}</label>}
+    <div className={cn("space-y-1.5 relative", className)} ref={containerRef}>
+      {label && <label htmlFor={inputId} className="rotulo !mb-0">{label}</label>}
       <div
-        className="flex flex-wrap gap-1 items-center border border-border rounded-lg px-2 py-1 min-w-[180px] min-h-[38px] bg-background cursor-text focus-within:ring-1 focus-within:ring-ring"
+        className="campo flex flex-wrap gap-1.5 items-center !py-1.5 min-w-[180px] cursor-text"
         onClick={() => inputRef.current?.focus()}
       >
         {values.map((v) => (
-          <span key={v} className="flex items-center gap-0.5 bg-primary/10 text-primary border border-primary/20 rounded px-1.5 py-0.5 text-xs font-mono font-semibold">
+          <span key={v} className="mt-chip-iata">
             {v}
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); onChange(values.filter((x) => x !== v)); }}
-              className="ml-0.5 hover:text-destructive transition-colors leading-none"
+              className="ml-0.5 leading-none opacity-70 transition-opacity hover:opacity-100 hover:text-destructive"
               aria-label={`Remover ${v}`}
             >×</button>
           </span>
@@ -151,12 +151,12 @@ export function AeroportosInput({
           placeholder={values.length === 0 ? placeholder : cheio ? `máx. ${max}` : ""}
           aria-label={label ? undefined : ariaLabel}
           autoComplete="off"
-          className="outline-none bg-transparent text-sm min-w-[60px] flex-1 font-mono uppercase"
+          className="outline-none bg-transparent text-sm min-w-[60px] flex-1 py-1 font-mono uppercase placeholder:normal-case placeholder:font-sans placeholder:text-muted-foreground"
         />
       </div>
       {/* Autocomplete */}
       {aberto && (
-        <div className="absolute top-full mt-1 left-0 z-50 bg-card border border-border rounded-xl shadow-lg w-80 max-w-[calc(100vw-2rem)] overflow-hidden">
+        <div className="absolute top-full mt-1.5 left-0 z-50 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-2xl bg-card shadow-relevo-alto">
           {loading ? (
             <div className="px-3 py-2 text-xs text-muted-foreground" role="status">Buscando...</div>
           ) : results.length === 0 ? (
@@ -171,12 +171,12 @@ export function AeroportosInput({
                   aria-selected={i === ativo}
                   className={cn(
                     "flex items-center gap-2 px-3 py-2 cursor-pointer text-sm",
-                    i === ativo ? "bg-primary/10 shadow-[inset_3px_0_0_hsl(var(--primary))]" : "hover:bg-muted",
+                    i === ativo ? "bg-accent shadow-[inset_3px_0_0_hsl(var(--marca-viva-hsl))]" : "hover:bg-accent/70",
                   )}
                   onMouseEnter={() => setAtivo(i)}
                   onMouseDown={(e) => { e.preventDefault(); addIata(a.iata); }}
                 >
-                  <span className="font-mono font-bold text-primary w-10 shrink-0">{a.iata}</span>
+                  <span className="mt-iata w-10 shrink-0">{a.iata}</span>
                   <span className="truncate text-foreground">{a.name} — {a.city}, {a.country}</span>
                 </li>
               ))}

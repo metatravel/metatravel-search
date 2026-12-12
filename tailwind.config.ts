@@ -14,7 +14,20 @@ export default {
     },
     extend: {
       fontFamily: {
-        sans: ["Inter", "system-ui", "sans-serif"],
+        sans: ["Inter", "ui-sans-serif", "system-ui", "sans-serif"],
+        titulo: ["Manrope", "Inter", "ui-sans-serif", "system-ui", "sans-serif"],
+      },
+      boxShadow: {
+        relevo: "var(--relevo)",
+        "relevo-alto": "var(--relevo-alto)",
+        "relevo-cor": "var(--relevo-cor)",
+        afundado: "var(--afundado)",
+      },
+      backgroundImage: {
+        "grad-marca": "var(--grad-marca)",
+        "grad-laranja": "var(--grad-laranja)",
+        "grad-barra": "var(--grad-barra)",
+        "grad-painel": "var(--grad-painel)",
       },
       colors: {
         border: "hsl(var(--border))",
@@ -50,6 +63,14 @@ export default {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        marca: { DEFAULT: "hsl(var(--marca-hsl))", viva: "hsl(var(--marca-viva-hsl))" },
+        noite: "hsl(var(--noite-hsl))",
+        laranja: "hsl(var(--laranja-hsl))",
+        lavanda: "hsl(var(--lavanda-hsl))",
+        ok: { DEFAULT: "hsl(var(--ok-hsl))", fundo: "hsl(var(--ok-fundo-hsl))" },
+        alerta: { DEFAULT: "hsl(var(--alerta-hsl))", fundo: "hsl(var(--alerta-fundo-hsl))" },
+        direto: "hsl(var(--direto-hsl))",
+        conexao: "hsl(var(--conexao-hsl))",
         gold: {
           DEFAULT: "hsl(var(--gold))",
           foreground: "hsl(var(--gold-foreground))",
@@ -71,6 +92,7 @@ export default {
         },
       },
       borderRadius: {
+        "4xl": "2rem",
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",

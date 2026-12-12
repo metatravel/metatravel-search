@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
-import Navbar from "@/components/Navbar";
 import { Skeleton } from "@/components/ui/skeleton";
 
 type Estado = "verificando" | "autenticado" | "anonimo";
@@ -29,14 +28,16 @@ const RequireAuth = ({ children }: { children: ReactNode }) => {
 
   if (estado === "verificando") {
     return (
-      <div className="min-h-screen flex flex-col">
-        <Navbar />
-        <main className="flex-1 container mx-auto px-4 pt-32 pb-12" aria-busy="true" aria-label="Verificando sessão">
-          <Skeleton className="h-8 w-64 mb-6" />
-          <Skeleton className="h-40 w-full mb-4" />
-          <Skeleton className="h-6 w-1/2" />
-        </main>
-      </div>
+      <section className="flex flex-col gap-5" aria-busy="true" aria-label="Verificando sessão">
+        <div className="superficie px-6 py-8">
+          <Skeleton className="h-4 w-24 mb-4" />
+          <Skeleton className="h-8 w-72 max-w-full mb-3" />
+          <Skeleton className="h-4 w-1/2" />
+        </div>
+        <div className="superficie px-6 py-6">
+          <Skeleton className="h-28 w-full" />
+        </div>
+      </section>
     );
   }
 

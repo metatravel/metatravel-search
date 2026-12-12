@@ -1,21 +1,43 @@
+import { useState } from "react";
 import { PROGRAM_IATA, nomePrograma, siglaPrograma } from "@/lib/programas";
+import { urlLogoIata } from "@/lib/logos";
 
-/** Logo da companhia do programa (gstatic); some sozinho se a imagem não carregar. */
-export function AirlineLogo({ programa, size = "sm" }: { programa: string; size?: "sm" | "lg" }) {
+/**
+ * Logo da companhia do programa. Sem logo (ou se a imagem falhar), mostra a sigla.
+ * `moldura` coloca o logo no selo branco em relevo do novo visual (.mt-logo).
+ */
+export function AirlineLogo({ programa, size = "sm", moldura = false }: { programa: string; size?: "sm" | "lg"; moldura?: boolean }) {
   const iata = PROGRAM_IATA[programa];
-  if (!iata) {
-    const box = size === "lg" ? "w-8 h-8 text-xs" : "w-6 h-6 text-[10px]";
-    return (
-      <span className={`${box} inline-flex items-center justify-center rounded bg-muted text-muted-foreground font-bold`}
-        title={nomePrograma(programa)} aria-label={nomePrograma(programa)}>
+  const [falhou, setFalhou] = useState(false);
+  const nome = nomePrograma(programa);
+
+  const conteudo = !iata || falhou ? (
+    moldura ? (
+      <b>{siglaPrograma(programa)}</b>
+    ) : (
+      <span
+        className={`${size === "lg" ? "w-8 h-8 text-xs" : "w-6 h-6 text-[10px]"} inline-flex items-center justify-center rounded-lg bg-lavanda text-marca font-extrabold`}
+        title={nome}
+        aria-label={nome}
+      >
         {siglaPrograma(programa)}
       </span>
-    );
-  }
-  const cls = size === "lg" ? "w-8 h-8 object-contain" : "w-6 h-6 object-contain";
+    )
+  ) : (
+    <img
+      src={urlLogoIata(iata)}
+      alt={moldura ? "" : iata}
+      className={moldura ? undefined : size === "lg" ? "w-8 h-8 object-contain" : "w-6 h-6 object-contain"}
+      loading="lazy"
+      onError={() => setFalhou(true)}
+    />
+  );
+
+  if (!moldura) return conteudo;
   return (
-    <img src={`https://www.gstatic.com/flights/airline_logos/70px/${iata}.png`} alt={iata} className={cls}
-      onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }} />
+    <span className="mt-logo" title={nome} aria-hidden="true">
+      {conteudo}
+    </span>
   );
 }
 
