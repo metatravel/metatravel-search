@@ -1,11 +1,9 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { AlertTriangle, ChevronDown, Clock, Compass, Filter, Info, MapPinOff, RefreshCw, Search, X } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { AlertTriangle, ChevronDown, Clock, Compass, Filter, Info, RefreshCw, Search, SearchX, X } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
-import Navbar from "@/components/Navbar";
-import Footer from "@/components/Footer";
+import { Estado as EstadoVazio, PageHeading } from "@/components/mt/pecas";
 import AeroportosInput from "@/components/AeroportosInput";
 import ProgramasSelect, { type OpcaoPrograma } from "@/components/ProgramasSelect";
 import AirlineLogo from "@/components/AirlineLogo";
@@ -36,17 +34,16 @@ const FORM_VAZIO: FormExplorar = {
   origens: [], modo: "regiao", regiao: "", destinos: [], dataInicio: "", dataFim: "", cabine: "economica", programas: [],
 };
 
-const CAMPO = "border border-border rounded-lg px-3 text-sm bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-ring h-[38px]";
-const ROTULO = "block text-xs font-medium text-muted-foreground";
+/** Fundo lavanda do painel de datas aberto (mesmo tom do protótipo aprovado). */
+const FUNDO_PAINEL = "bg-[oklch(0.966_0.017_308.3)]";
+/** Cabeçalho roxo da tabela, repetido no esqueleto de carregamento. */
+const FUNDO_CABECALHO = "bg-[linear-gradient(100deg,oklch(0.26_0.117_294.3),oklch(0.371_0.178_296.3))]";
 
 // ─── Peças do resultado ──────────────────────────────────────────────────────
 
 function BadgeMilhas({ oferta }: { oferta: Oferta }) {
   return (
-    <span className={cn(
-      "inline-block px-2.5 py-1 rounded text-xs font-bold text-white whitespace-nowrap",
-      oferta.paradas === 0 ? "bg-green-600" : "bg-blue-600",
-    )}>
+    <span className={cn("mt-pts", oferta.paradas === 0 ? "mt-pts--direto" : "mt-pts--conexao")}>
       {oferta.milhas.toLocaleString("pt-BR")} pts
     </span>
   );
@@ -54,7 +51,7 @@ function BadgeMilhas({ oferta }: { oferta: Oferta }) {
 
 function ValorTotal({ item, cotacoes, interativo = true }: { item: DestinoRanking; cotacoes: Cotacoes | null; interativo?: boolean }) {
   if (item.oferta && item.total != null) return <TotalBrl info={item.oferta} cotacoes={cotacoes} interativo={interativo} />;
-  return <span className="text-xs text-muted-foreground">sem valor em R$</span>;
+  return <span className="mt-indisp">sem valor em R$</span>;
 }
 
 /** Item do ranking com a posição no ranking completo (mantida quando o filtro esconde outros destinos). */
@@ -79,10 +76,10 @@ function PainelDatas({ item, resultado, cotacoes, cidade }: {
   );
   const porData = useMemo(() => new Map(resumo.por_data.map((p) => [p.data, p.melhor])), [resumo]);
   return (
-    <div>
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 mb-3">
-        <p className="text-sm font-semibold text-foreground">
-          Melhor valor por data · {cidade} <span className="font-mono text-blue-500">{resumo.destino}</span>
+    <div className="min-w-0">
+      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <p className="font-titulo text-base font-extrabold text-noite">
+          Melhor valor por data · {cidade} <span className="mt-iata">{resumo.destino}</span>
         </p>
         <p className="text-xs text-muted-foreground">Clique numa data para abrir a Busca dessa rota e data.</p>
       </div>
@@ -104,7 +101,7 @@ function ProgramasExtras({ resumo, oferta }: { resumo: DestinoResumo; oferta: Of
   const outros = resumo.programas.filter((p) => p !== oferta.programa);
   if (!outros.length) return null;
   return (
-    <span className="text-[11px] text-muted-foreground" title={outros.map(nomePrograma).join(", ")}>
+    <span className="block whitespace-nowrap text-xs text-muted-foreground" title={outros.map(nomePrograma).join(", ")}>
       +{outros.length} programa{outros.length > 1 ? "s" : ""}
     </span>
   );
@@ -116,94 +113,94 @@ function TabelaRanking({ ranking, resultado, regiao, cotacoes, expandidos, alter
 }) {
   const variasOrigens = resultado.origens.length > 1;
   return (
-    <div className="hidden lg:block bg-card border border-border rounded-xl overflow-hidden">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b border-border bg-muted/50 text-left">
-            <th className="px-4 py-3 font-semibold text-foreground w-10">#</th>
-            <th className="px-4 py-3 font-semibold text-foreground">Destino</th>
-            <th className="px-4 py-3 font-semibold text-foreground">Melhor total</th>
-            <th className="px-4 py-3 font-semibold text-foreground">Milhas</th>
-            <th className="px-4 py-3 font-semibold text-foreground">Programa</th>
-            <th className="px-4 py-3 font-semibold text-foreground">Data do melhor</th>
-            <th className="px-4 py-3 font-semibold text-foreground text-center" title="Dias do período com assento em milhas nesta cabine">Datas c/ assento</th>
-            <th className="px-4 py-3 font-semibold text-foreground">Visto</th>
-            <th className="px-3 py-3"><span className="sr-only">Expandir</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {ranking.map((item, i) => {
-            const { resumo, oferta } = item;
-            const { cidade, pais } = nomeCidade(resumo, regiao);
-            const aberto = expandidos.has(resumo.destino);
-            const painelId = `datas-${resumo.destino}`;
-            return (
-              <Fragment key={resumo.destino}>
-                <tr
-                  className={cn("border-b border-border hover:bg-muted/30 transition-colors cursor-pointer", aberto && "bg-muted/30")}
-                  onClick={() => alternar(resumo.destino)}
-                >
-                  <td className="px-4 py-3 text-muted-foreground tabular-nums">{item.posicao}</td>
-                  <td className="px-4 py-3">
-                    <div className="flex items-baseline gap-2">
-                      <span className="font-medium text-foreground">{cidade}</span>
-                      <span className="font-mono font-semibold text-blue-500">{resumo.destino}</span>
-                    </div>
-                    {pais && <div className="text-xs text-muted-foreground">{pais}</div>}
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap"><ValorTotal item={item} cotacoes={cotacoes} /></td>
-                  <td className="px-4 py-3">{oferta && <BadgeMilhas oferta={oferta} />}</td>
-                  <td className="px-4 py-3">
-                    {oferta && (
-                      <div className="flex items-center gap-2">
-                        <AirlineLogo programa={oferta.programa} />
-                        <div className="leading-tight">
-                          <div className="font-medium text-foreground whitespace-nowrap">{nomePrograma(oferta.programa)}</div>
-                          <ProgramasExtras resumo={resumo} oferta={oferta} />
-                        </div>
-                      </div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    {oferta && (
-                      <>
-                        <div className="text-foreground">{formatDataCurta(oferta.data_ida)}</div>
-                        {variasOrigens && <div className="text-xs text-muted-foreground">saindo de <span className="font-mono">{oferta.origem}</span></div>}
-                      </>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-center tabular-nums text-foreground">
-                    {resumo.datas_com_disponibilidade}
-                    <span className="sr-only"> datas com assento</span>
-                  </td>
-                  <td className="px-4 py-3 text-xs text-muted-foreground whitespace-nowrap">
-                    {oferta ? formatRelativeTime(oferta.atualizado_em) : ""}
-                  </td>
-                  <td className="px-3 py-3 text-right">
-                    <button
-                      type="button"
-                      aria-expanded={aberto}
-                      aria-controls={painelId}
-                      aria-label={`${aberto ? "Ocultar" : "Ver"} datas de ${cidade}`}
-                      onClick={(e) => { e.stopPropagation(); alternar(resumo.destino); }}
-                      className="p-1 rounded text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                    >
-                      <ChevronDown className={cn("h-4 w-4 transition-transform", aberto && "rotate-180")} />
-                    </button>
-                  </td>
-                </tr>
-                {aberto && (
-                  <tr id={painelId} className="border-b border-border">
-                    <td colSpan={9} className="bg-muted/20 px-5 py-5">
-                      <PainelDatas item={item} resultado={resultado} cotacoes={cotacoes} cidade={cidade} />
+    <div className="mt-tabela-caixa mt-rev hidden lg:block">
+      <div className="mt-tabela-rolagem">
+        <table className="mt-tabela min-w-[920px]">
+          <thead>
+            <tr>
+              <th scope="col" className="w-12">#</th>
+              <th scope="col">Destino</th>
+              <th scope="col">Melhor total</th>
+              <th scope="col">Milhas</th>
+              <th scope="col">Programa</th>
+              <th scope="col">Data do melhor</th>
+              <th scope="col" className="!text-center" title="Dias do período com assento em milhas nesta cabine">Datas c/ assento</th>
+              <th scope="col">Visto</th>
+              <th scope="col"><span className="sr-only">Expandir</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {ranking.map((item) => {
+              const { resumo, oferta } = item;
+              const { cidade, pais } = nomeCidade(resumo, regiao);
+              const aberto = expandidos.has(resumo.destino);
+              const painelId = `datas-${resumo.destino}`;
+              return (
+                <Fragment key={resumo.destino}>
+                  <tr
+                    className={cn("linha cursor-pointer", aberto && "[&>td]:!bg-[oklch(0.946_0.03_309.1)]")}
+                    onClick={() => alternar(resumo.destino)}
+                  >
+                    <td className="tabular-nums text-muted-foreground">{item.posicao}</td>
+                    <td>
+                      <span className="font-semibold text-noite">{cidade}</span>{" "}
+                      <span className="mt-iata ml-1">{resumo.destino}</span>
+                      {pais && <span className="block text-xs text-muted-foreground">{pais}</span>}
+                    </td>
+                    <td className="whitespace-nowrap"><ValorTotal item={item} cotacoes={cotacoes} /></td>
+                    <td>{oferta && <BadgeMilhas oferta={oferta} />}</td>
+                    <td>
+                      {oferta && (
+                        <span className="flex items-center gap-2.5">
+                          <AirlineLogo programa={oferta.programa} moldura />
+                          <span className="leading-tight">
+                            <span className="block whitespace-nowrap font-semibold text-noite">{nomePrograma(oferta.programa)}</span>
+                            <ProgramasExtras resumo={resumo} oferta={oferta} />
+                          </span>
+                        </span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap">
+                      {oferta && (
+                        <>
+                          <span className="block text-foreground">{formatDataCurta(oferta.data_ida)}</span>
+                          {variasOrigens && <span className="block text-xs text-muted-foreground">saindo de <span className="font-mono">{oferta.origem}</span></span>}
+                        </>
+                      )}
+                    </td>
+                    <td className="text-center font-semibold tabular-nums text-noite">
+                      {resumo.datas_com_disponibilidade}
+                      <span className="sr-only"> datas com assento</span>
+                    </td>
+                    <td className="whitespace-nowrap text-xs text-muted-foreground">
+                      {oferta ? formatRelativeTime(oferta.atualizado_em) : ""}
+                    </td>
+                    <td className="text-right">
+                      <button
+                        type="button"
+                        aria-expanded={aberto}
+                        aria-controls={painelId}
+                        aria-label={`${aberto ? "Ocultar" : "Ver"} datas de ${cidade}`}
+                        onClick={(e) => { e.stopPropagation(); alternar(resumo.destino); }}
+                        className="botao botao--claro botao--icone"
+                      >
+                        <ChevronDown aria-hidden="true" className={cn("transition-transform", aberto && "rotate-180")} />
+                      </button>
                     </td>
                   </tr>
-                )}
-              </Fragment>
-            );
-          })}
-        </tbody>
-      </table>
+                  {aberto && (
+                    <tr id={painelId}>
+                      <td colSpan={9} className="!bg-[oklch(0.966_0.017_308.3)] !p-5">
+                        <PainelDatas item={item} resultado={resultado} cotacoes={cotacoes} cidade={cidade} />
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -213,47 +210,52 @@ function CartoesRanking({ ranking, resultado, regiao, cotacoes, expandidos, alte
   cotacoes: Cotacoes | null; expandidos: Set<string>; alternar: (iata: string) => void;
 }) {
   return (
-    <ol className="lg:hidden space-y-2">
-      {ranking.map((item, i) => {
+    <ol className="mt-rev flex flex-col gap-3 lg:hidden">
+      {ranking.map((item) => {
         const { resumo, oferta } = item;
         const { cidade, pais } = nomeCidade(resumo, regiao);
         const aberto = expandidos.has(resumo.destino);
         const painelId = `datas-m-${resumo.destino}`;
         return (
-          <li key={resumo.destino} className="bg-card border border-border rounded-xl overflow-hidden">
+          <li key={resumo.destino} className="superficie overflow-hidden">
             <button
               type="button"
               aria-expanded={aberto}
               aria-controls={painelId}
               onClick={() => alternar(resumo.destino)}
-              className="w-full text-left p-3 sm:p-4 flex gap-3 hover:bg-muted/30 transition-colors"
+              className={cn(
+                "flex w-full gap-3 p-4 text-left transition-colors hover:bg-[oklch(0.975_0.016_310.1)]",
+                aberto && "bg-[oklch(0.975_0.016_310.1)]",
+              )}
             >
-              <span className="text-sm text-muted-foreground tabular-nums w-5 shrink-0 pt-0.5">{item.posicao}</span>
-              <div className="flex-1 min-w-0">
+              <span className="w-5 shrink-0 pt-0.5 text-sm font-bold tabular-nums text-muted-foreground">{item.posicao}</span>
+              <div className="min-w-0 flex-1">
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="font-semibold text-foreground truncate">
-                      {cidade} <span className="font-mono text-blue-500">{resumo.destino}</span>
+                    <p className="truncate font-semibold text-noite">
+                      {cidade} <span className="mt-iata ml-0.5">{resumo.destino}</span>
                     </p>
-                    {pais && <p className="text-xs text-muted-foreground truncate">{pais}</p>}
+                    {pais && <p className="truncate text-xs text-muted-foreground">{pais}</p>}
                   </div>
-                  <div className="text-right shrink-0 space-y-1">
+                  <div className="shrink-0 space-y-1.5 text-right">
                     <div className="text-sm"><ValorTotal item={item} cotacoes={cotacoes} interativo={false} /></div>
                     {oferta && <BadgeMilhas oferta={oferta} />}
                   </div>
                 </div>
                 {oferta && (
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    {nomePrograma(oferta.programa)} · {formatDataCurta(oferta.data_ida)}
+                  <p className="mt-2.5 text-xs leading-relaxed text-muted-foreground">
+                    <span className="font-semibold text-noite">{nomePrograma(oferta.programa)}</span> · {formatDataCurta(oferta.data_ida)}
                     {resultado.origens.length > 1 && <> · de <span className="font-mono">{oferta.origem}</span></>}
                     {" "}· {resumo.datas_com_disponibilidade} data{resumo.datas_com_disponibilidade !== 1 ? "s" : ""} c/ assento · {vistoHa(oferta.atualizado_em)}
                   </p>
                 )}
               </div>
-              <ChevronDown className={cn("h-4 w-4 shrink-0 mt-1 text-muted-foreground transition-transform", aberto && "rotate-180")} />
+              <span className="grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-white text-marca shadow-relevo" aria-hidden="true">
+                <ChevronDown className={cn("h-4 w-4 transition-transform", aberto && "rotate-180")} />
+              </span>
             </button>
             {aberto && (
-              <div id={painelId} className="border-t border-border bg-muted/20 p-3 sm:p-4">
+              <div id={painelId} className={cn("border-t border-border p-3 sm:p-4", FUNDO_PAINEL)}>
                 <PainelDatas item={item} resultado={resultado} cotacoes={cotacoes} cidade={cidade} />
               </div>
             )}
@@ -266,21 +268,22 @@ function CartoesRanking({ ranking, resultado, regiao, cotacoes, expandidos, alte
 
 function SkeletonRanking() {
   return (
-    <div className="bg-card border border-border rounded-xl overflow-hidden" aria-hidden="true">
-      <div className="border-b border-border bg-muted/50 px-4 py-3">
-        <Skeleton className="h-4 w-48" />
+    <div className="mt-tabela-caixa" aria-hidden="true">
+      <div className={cn(FUNDO_CABECALHO, "px-5 py-4")}>
+        <Skeleton className="h-3 w-48 max-w-full rounded-full opacity-40" />
       </div>
       {Array.from({ length: 6 }, (_, i) => (
-        <div key={i} className="flex items-center gap-4 px-4 py-3.5 border-b border-border last:border-0">
-          <Skeleton className="h-4 w-4 shrink-0" />
-          <div className="flex-1 space-y-1.5 min-w-0">
-            <Skeleton className="h-4 w-32 max-w-full" />
-            <Skeleton className="h-3 w-20" />
+        <div key={i} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 border-t border-border px-5 py-4">
+          <Skeleton className="h-5 w-5 rounded-full" />
+          <div className="min-w-0 space-y-2">
+            <Skeleton className="h-3.5 w-36 max-w-full rounded-full" />
+            <Skeleton className="h-2.5 w-20 rounded-full" />
           </div>
-          <Skeleton className="h-5 w-24 shrink-0" />
-          <Skeleton className="h-6 w-20 shrink-0 hidden sm:block" />
-          <Skeleton className="h-4 w-28 shrink-0 hidden lg:block" />
-          <Skeleton className="h-4 w-20 shrink-0 hidden lg:block" />
+          <div className="flex gap-4">
+            <Skeleton className="h-5 w-24 rounded-full" />
+            <Skeleton className="hidden h-6 w-20 rounded-full sm:block" />
+            <Skeleton className="hidden h-5 w-28 rounded-full lg:block" />
+          </div>
         </div>
       ))}
     </div>
@@ -529,197 +532,186 @@ const Explorar = () => {
   const parcial = !!resultado && ((resultado.fontes_com_falha?.length ?? 0) > 0 || (resultado.fontes_truncadas?.length ?? 0) > 0);
 
   return (
-    <div className="min-h-screen flex flex-col bg-background pt-24">
-      <Navbar />
+    <>
+      <PageHeading
+        eyebrow="Explorar"
+        titulo="Explorar destinos"
+        descricao="Ranking de destinos pelo menor custo estimado em milhas no período."
+      />
 
       {/* ── Formulário ── */}
-      <div className="bg-background border-b border-border shadow-sm">
-        <div className="container mx-auto px-4 py-4">
-          <div className="flex items-center gap-2.5 mb-3">
-            <Compass className="h-6 w-6 text-gold shrink-0" />
-            <div className="min-w-0">
-              <h1 className="text-xl font-bold text-foreground leading-tight">Explorar destinos</h1>
-              <p className="text-xs text-muted-foreground">Ranking de destinos pelo menor custo estimado em milhas no período.</p>
-            </div>
-          </div>
+      <section className="superficie mt-rev relative z-10 p-5">
+        <form
+          ref={formRef}
+          onSubmit={onSubmit}
+          className="grid grid-cols-[minmax(0,1fr)] items-end gap-4 md:grid-cols-2 lg:grid-cols-3 min-[1700px]:grid-cols-[minmax(0,1.1fr)_minmax(0,1.5fr)_minmax(0,0.8fr)_minmax(0,0.8fr)_minmax(0,0.75fr)_minmax(0,0.9fr)_auto]"
+          aria-label="Explorar destinos"
+        >
+          <AeroportosInput
+            label={`Origens (até ${MAX_ORIGENS})`}
+            values={form.origens}
+            onChange={(v) => atualizar({ origens: v })}
+            placeholder="GRU"
+            max={MAX_ORIGENS}
+            className="min-w-0"
+          />
 
-          <form
-            ref={formRef}
-            onSubmit={onSubmit}
-            className="grid grid-cols-1 sm:grid-cols-2 gap-3 lg:flex lg:flex-wrap lg:items-end lg:gap-2"
-            aria-label="Explorar destinos"
-          >
-            <AeroportosInput
-              label={`Origens (até ${MAX_ORIGENS})`}
-              values={form.origens}
-              onChange={(v) => atualizar({ origens: v })}
-              placeholder="GRU"
-              max={MAX_ORIGENS}
-              className="lg:w-52 lg:shrink-0"
-            />
-
-            {/* Destino: região OU lista de aeroportos */}
-            <div className="space-y-1 min-w-0 lg:flex-1 lg:basis-0 lg:min-w-[200px]">
-              <div className="flex items-center justify-between gap-2">
-                <span className={ROTULO} id="rotulo-destino">Destino</span>
-                <div role="group" aria-labelledby="rotulo-destino" className="inline-flex rounded-md border border-border p-px">
-                  {([["regiao", "Região"], ["destinos", "Aeroportos"]] as [ModoDestino, string][]).map(([m, rotulo]) => (
-                    <button
-                      key={m}
-                      type="button"
-                      aria-pressed={form.modo === m}
-                      onClick={() => atualizar({ modo: m })}
-                      className={cn(
-                        "px-2 rounded text-[11px] font-semibold leading-[18px] transition-colors",
-                        form.modo === m ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
-                      )}
-                    >
-                      {rotulo}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {form.modo === "regiao" ? (
-                <select
-                  aria-label="Região"
-                  value={form.regiao}
-                  onChange={(e) => atualizar({ regiao: e.target.value })}
-                  disabled={!listaRegioes}
-                  className={cn(CAMPO, "w-full disabled:opacity-60")}
-                >
-                  <option value="">{listaRegioes ? "Selecione a região" : erroRegioes ? "Regiões indisponíveis" : "Carregando regiões..."}</option>
-                  {listaRegioes?.map((r) => (
-                    <option key={r.slug} value={r.slug}>{r.nome} ({r.aeroportos.length} aeroportos)</option>
-                  ))}
-                </select>
-              ) : (
-                <AeroportosInput
-                  ariaLabel={`Destinos (até ${MAX_DESTINOS})`}
-                  values={form.destinos}
-                  onChange={(v) => atualizar({ destinos: v })}
-                  placeholder="LIS, MAD, CDG..."
-                  max={MAX_DESTINOS}
-                />
-              )}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 lg:flex lg:gap-2 lg:shrink-0">
-              <div className="space-y-1 min-w-0">
-                <label htmlFor="explorar-inicio" className={ROTULO}>Início</label>
-                <input
-                  id="explorar-inicio"
-                  type="date"
-                  value={form.dataInicio}
-                  min={hoje}
-                  onChange={(e) => {
-                    const inicio = e.target.value;
-                    // Fim vazio ou antes do início: sugere 30 dias (uma janela da fonte).
-                    const fim = !form.dataFim || (inicio && form.dataFim < inicio) ? (inicio ? somarDias(inicio, 30) : "") : form.dataFim;
-                    atualizar({ dataInicio: inicio, dataFim: fim });
-                  }}
-                  className={cn(CAMPO, "w-full lg:w-[146px]")}
-                />
-              </div>
-              <div className="space-y-1 min-w-0">
-                <label htmlFor="explorar-fim" className={ROTULO}>Fim <span className="font-normal">(máx. {MAX_DIAS_PERIODO} dias)</span></label>
-                <input
-                  id="explorar-fim"
-                  type="date"
-                  value={form.dataFim}
-                  min={form.dataInicio || hoje}
-                  max={form.dataInicio ? somarDias(form.dataInicio, MAX_DIAS_PERIODO - 1) : undefined}
-                  onChange={(e) => atualizar({ dataFim: e.target.value })}
-                  className={cn(CAMPO, "w-full lg:w-[146px]")}
-                />
+          {/* Destino: região OU lista de aeroportos */}
+          <div className="min-w-0">
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <span className="rotulo !mb-0" id="rotulo-destino">Destino</span>
+              <div role="group" aria-labelledby="rotulo-destino" className="mt-seg !p-0.5">
+                {([["regiao", "Região"], ["destinos", "Aeroportos"]] as [ModoDestino, string][]).map(([m, rotulo]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    aria-pressed={form.modo === m}
+                    onClick={() => atualizar({ modo: m })}
+                    className="!min-h-6 !px-2.5 !text-xs"
+                  >
+                    {rotulo}
+                  </button>
+                ))}
               </div>
             </div>
-
-            <div className="space-y-1 lg:shrink-0">
-              <label htmlFor="explorar-cabine" className={ROTULO}>Cabine</label>
+            {form.modo === "regiao" ? (
               <select
-                id="explorar-cabine"
-                value={form.cabine}
-                onChange={(e) => atualizar({ cabine: e.target.value })}
-                className={cn(CAMPO, "w-full lg:w-[132px]")}
+                aria-label="Região"
+                value={form.regiao}
+                onChange={(e) => atualizar({ regiao: e.target.value })}
+                disabled={!listaRegioes}
+                className="campo"
               >
-                {CABINES_ORDER.map((c) => <option key={c} value={c}>{rotuloCabine(c)}</option>)}
+                <option value="">{listaRegioes ? "Selecione a região" : erroRegioes ? "Regiões indisponíveis" : "Carregando regiões..."}</option>
+                {listaRegioes?.map((r) => (
+                  <option key={r.slug} value={r.slug}>{r.nome} ({r.aeroportos.length} aeroportos)</option>
+                ))}
               </select>
-            </div>
-
-            <ProgramasSelect
-              id="explorar-programas"
-              label="Programas"
-              opcoes={listaProgramas}
-              carregando={carregandoProgramas}
-              erro={erroProgramas}
-              onTentarNovamente={carregarListaProgramas}
-              selecao={selecaoProgramas}
-              onChange={(sel) => { setSelecaoProgramas(sel); atualizar({ programas: sel ?? [] }); }}
-              className="lg:w-44 lg:shrink-0"
-            />
-
-            <Button
-              type="submit"
-              disabled={!!problema || estado === "carregando"}
-              title={problema?.mensagem}
-              className="h-[38px] bg-blue-600 hover:bg-blue-700 text-white gap-2 self-end lg:shrink-0"
-            >
-              <Compass className="h-4 w-4" />
-              Explorar
-            </Button>
-          </form>
-
-          {/* Dicas e validação */}
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground min-h-[16px]">
-            {form.modo === "regiao" && regiaoForm && (
-              <span className="min-w-0" title={regiaoForm.aeroportos.map((a) => `${a.iata} – ${a.cidade}, ${a.pais}`).join("\n")}>
-                {regiaoForm.nome}: <span className="font-mono">{regiaoForm.aeroportos.slice(0, 10).map((a) => a.iata).join(", ")}</span>
-                {regiaoForm.aeroportos.length > 10 && ` +${regiaoForm.aeroportos.length - 10}`}
-              </span>
-            )}
-            {form.modo === "regiao" && erroRegioes && (
-              <span className="text-destructive">
-                {erroRegioes}{" "}
-                <button type="button" onClick={carregarListaRegioes} className="underline hover:no-underline">Tentar novamente</button>
-                {" "}ou informe os aeroportos.
-              </span>
-            )}
-            {diasForm > 0 && nDestinosForm > 0 && !problema && (
-              <span>
-                {nDestinosForm} destino{nDestinosForm !== 1 ? "s" : ""} × {diasForm} dia{diasForm !== 1 ? "s" : ""} · ≈ {consultasForm} consulta{consultasForm !== 1 ? "s" : ""} à fonte
-              </span>
-            )}
-            {problema?.tipo === "invalido" && (
-              <span role="alert" className="text-destructive font-medium">{problema.mensagem}</span>
+            ) : (
+              <AeroportosInput
+                ariaLabel={`Destinos (até ${MAX_DESTINOS})`}
+                values={form.destinos}
+                onChange={(v) => atualizar({ destinos: v })}
+                placeholder="LIS, MAD, CDG..."
+                max={MAX_DESTINOS}
+              />
             )}
           </div>
+
+          <div className="min-w-0">
+            <label htmlFor="explorar-inicio" className="rotulo">Início</label>
+            <input
+              id="explorar-inicio"
+              type="date"
+              value={form.dataInicio}
+              min={hoje}
+              onChange={(e) => {
+                const inicio = e.target.value;
+                // Fim vazio ou antes do início: sugere 30 dias (uma janela da fonte).
+                const fim = !form.dataFim || (inicio && form.dataFim < inicio) ? (inicio ? somarDias(inicio, 30) : "") : form.dataFim;
+                atualizar({ dataInicio: inicio, dataFim: fim });
+              }}
+              className="campo"
+            />
+          </div>
+          <div className="min-w-0">
+            <label htmlFor="explorar-fim" className="rotulo">Fim <span className="font-medium opacity-70">(máx. {MAX_DIAS_PERIODO} dias)</span></label>
+            <input
+              id="explorar-fim"
+              type="date"
+              value={form.dataFim}
+              min={form.dataInicio || hoje}
+              max={form.dataInicio ? somarDias(form.dataInicio, MAX_DIAS_PERIODO - 1) : undefined}
+              onChange={(e) => atualizar({ dataFim: e.target.value })}
+              className="campo"
+            />
+          </div>
+
+          <div className="min-w-0">
+            <label htmlFor="explorar-cabine" className="rotulo">Cabine</label>
+            <select
+              id="explorar-cabine"
+              value={form.cabine}
+              onChange={(e) => atualizar({ cabine: e.target.value })}
+              className="campo"
+            >
+              {CABINES_ORDER.map((c) => <option key={c} value={c}>{rotuloCabine(c)}</option>)}
+            </select>
+          </div>
+
+          <ProgramasSelect
+            id="explorar-programas"
+            label="Programas"
+            opcoes={listaProgramas}
+            carregando={carregandoProgramas}
+            erro={erroProgramas}
+            onTentarNovamente={carregarListaProgramas}
+            selecao={selecaoProgramas}
+            onChange={(sel) => { setSelecaoProgramas(sel); atualizar({ programas: sel ?? [] }); }}
+            className="min-w-0"
+          />
+
+          <button
+            type="submit"
+            disabled={!!problema || estado === "carregando"}
+            title={problema?.mensagem}
+            className="botao md:col-span-2 lg:col-span-3 min-[1700px]:col-span-1"
+          >
+            <Compass aria-hidden="true" />
+            Explorar
+          </button>
+        </form>
+
+        {/* Dicas e validação */}
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground empty:hidden">
+          {form.modo === "regiao" && regiaoForm && (
+            <span className="min-w-0" title={regiaoForm.aeroportos.map((a) => `${a.iata} – ${a.cidade}, ${a.pais}`).join("\n")}>
+              {regiaoForm.nome}: <span className="font-mono">{regiaoForm.aeroportos.slice(0, 10).map((a) => a.iata).join(", ")}</span>
+              {regiaoForm.aeroportos.length > 10 && ` +${regiaoForm.aeroportos.length - 10}`}
+            </span>
+          )}
+          {form.modo === "regiao" && erroRegioes && (
+            <span className="text-destructive">
+              {erroRegioes}{" "}
+              <button type="button" onClick={carregarListaRegioes} className="font-semibold underline hover:no-underline">Tentar novamente</button>
+              {" "}ou informe os aeroportos.
+            </span>
+          )}
+          {diasForm > 0 && nDestinosForm > 0 && !problema && (
+            <span>
+              {nDestinosForm} destino{nDestinosForm !== 1 ? "s" : ""} × {diasForm} dia{diasForm !== 1 ? "s" : ""} · ≈ {consultasForm} consulta{consultasForm !== 1 ? "s" : ""} à fonte
+            </span>
+          )}
+          {problema?.tipo === "invalido" && (
+            <span role="alert" className="font-semibold text-destructive">{problema.mensagem}</span>
+          )}
         </div>
-      </div>
+      </section>
 
       {/* ── Conteúdo ── */}
-      <main ref={conteudoRef} className="flex-1 container mx-auto px-4 py-5 scroll-mt-24">
+      <section ref={conteudoRef} className="flex min-w-0 flex-col gap-5 empty:hidden">
         {estado === "carregando" && (
-          <div aria-busy="true" aria-live="polite">
-            <div className="bg-card border border-border rounded-xl p-4 mb-4">
-              <div className="flex flex-wrap items-start justify-between gap-3">
+          <div aria-busy="true" aria-live="polite" className="flex flex-col gap-5">
+            <div className="superficie mt-rev p-5">
+              <div className="flex flex-col gap-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4">
                 <div className="min-w-0">
-                  <p className="text-sm font-medium text-foreground">
+                  <p className="font-titulo font-extrabold text-noite">
                     Explorando {nDestinosCarga > 0 ? `${nDestinosCarga} destino${nDestinosCarga !== 1 ? "s" : ""}` : "destinos"}
                     {diasCarga > 0 && ` em ${diasCarga} dia${diasCarga !== 1 ? "s" : ""}`}
                     {consultasCarga > 0 && ` (≈ ${consultasCarga} consulta${consultasCarga !== 1 ? "s" : ""} à fonte)`}…
                   </p>
-                  <p className="text-xs text-muted-foreground mt-0.5">{fase}</p>
+                  <p className="mt-0.5 text-sm text-muted-foreground">{fase}</p>
                 </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-xs tabular-nums text-muted-foreground">{segundos} s</span>
-                  <Button type="button" variant="outline" size="sm" onClick={cancelar}>
-                    <X className="h-4 w-4" /> Cancelar
-                  </Button>
+                <div className="flex shrink-0 items-center justify-between gap-3 sm:justify-end">
+                  <span className="text-sm tabular-nums text-muted-foreground">{segundos} s</span>
+                  <button type="button" className="botao botao--claro botao--p" onClick={cancelar}>
+                    <X aria-hidden="true" /> Cancelar
+                  </button>
                 </div>
               </div>
-              <div className="mt-3 h-1.5 w-full rounded-full bg-muted overflow-hidden">
+              <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-lavanda shadow-afundado">
                 <div
-                  className="h-full bg-primary transition-all duration-1000 ease-linear"
+                  className="h-full rounded-full bg-grad-laranja transition-all duration-1000 ease-linear"
                   style={{ width: `${Math.min(95, Math.round((segundos / 45) * 100))}%` }}
                 />
               </div>
@@ -729,57 +721,53 @@ const Explorar = () => {
         )}
 
         {estado === "erro" && erro && (
-          <div className="bg-card border border-border rounded-xl p-8 sm:p-12 text-center" role="alert">
-            {erro.status === 429
-              ? <Clock className="h-10 w-10 text-amber-500 mx-auto mb-3" />
-              : <AlertTriangle className="h-10 w-10 text-destructive mx-auto mb-3" />}
-            <p className="text-foreground font-medium">
-              {erro.status === 429 ? "Exploração bloqueada no momento" : "Não foi possível explorar os destinos"}
-            </p>
-            <p className="text-muted-foreground text-sm mt-1 max-w-lg mx-auto">{erro.mensagem}</p>
-            {erro.status === 429 && (
-              <p className="text-muted-foreground text-xs mt-2 max-w-lg mx-auto">
-                A Busca de uma rota específica continua liberada.
-              </p>
+          <EstadoVazio
+            role="alert"
+            tom="alerta"
+            icone={erro.status === 429 ? <Clock /> : <AlertTriangle />}
+            titulo={erro.status === 429 ? "Exploração bloqueada no momento" : "Não foi possível explorar os destinos"}
+            acoes={(
+              <>
+                <button type="button" onClick={tentarNovamente} className="botao">
+                  <RefreshCw aria-hidden="true" /> Tentar novamente
+                </button>
+                {erro.status === 429 && (
+                  <Link to="/busca" className="botao botao--claro"><Search aria-hidden="true" /> Ir para a Busca</Link>
+                )}
+              </>
             )}
-            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-              <Button onClick={tentarNovamente} className="bg-blue-600 hover:bg-blue-700 text-white">
-                <RefreshCw className="h-4 w-4" /> Tentar novamente
-              </Button>
-              {erro.status === 429 && (
-                <Button variant="outline" asChild>
-                  <Link to="/busca"><Search className="h-4 w-4" /> Ir para a Busca</Link>
-                </Button>
-              )}
-            </div>
-          </div>
+          >
+            <p>{erro.mensagem}</p>
+            {erro.status === 429 && (
+              <p className="text-xs">A Busca de uma rota específica continua liberada.</p>
+            )}
+          </EstadoVazio>
         )}
 
         {estado === "resultado" && resultado && (
           <>
             {programasPendentes && (
-              <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-blue-300 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/30 px-3 py-2 text-sm text-blue-900 dark:text-blue-100 mb-3">
-                <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="flex-1 min-w-0">
-                  Você mudou os programas para <strong>{form.programas.length ? resumoProgramas(form.programas, nomeDoPrograma) : "todos"}</strong>.
+              <div role="status" className="mt-aviso mt-rev flex-wrap items-center gap-x-3 gap-y-2.5">
+                <Info className="mt-0.5 h-4 w-4 shrink-0 self-start text-marca-viva" aria-hidden="true" />
+                <span className="min-w-0 flex-[1_1_15rem]">
+                  Você mudou os programas para <strong className="text-noite">{form.programas.length ? resumoProgramas(form.programas, nomeDoPrograma) : "todos"}</strong>.
                   {" "}O ranking abaixo ainda é da consulta anterior.
                 </span>
-                <Button type="button" size="sm" disabled={!!problema} onClick={() => explorarComProgramas(form.programas)}
-                  className="bg-blue-600 hover:bg-blue-700 text-white gap-1.5">
-                  <Compass className="h-3.5 w-3.5" /> Explorar com essa escolha
-                </Button>
+                <button type="button" disabled={!!problema} onClick={() => explorarComProgramas(form.programas)} className="botao botao--p">
+                  <Compass aria-hidden="true" /> Explorar com essa escolha
+                </button>
               </div>
             )}
             {/* Resumo */}
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 mb-3">
-              <p className="text-sm text-muted-foreground min-w-0">
-                <span className="font-semibold text-foreground">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+              <p className="min-w-0 text-sm text-muted-foreground">
+                <span className="text-base font-extrabold text-noite">
                   {resultado.destinos.length} de {resultado.destinos_consultados.length}
                 </span>{" "}
                 destinos com disponibilidade
                 <span className="hidden sm:inline"> · </span>
                 <span className="block sm:inline">
-                  <span className="font-mono">{resultado.origens.join(", ")}</span> → {resultado.regiao ? (regiaoResultado?.nome ?? resultado.regiao) : <span className="font-mono">{resultado.destinos_consultados.join(", ")}</span>}
+                  <span>{resultado.origens.join(", ")}</span> → {resultado.regiao ? (regiaoResultado?.nome ?? resultado.regiao) : <span className="font-mono">{resultado.destinos_consultados.join(", ")}</span>}
                   {" "}· {periodoResultado} · {rotuloCabine(resultado.cabine)}
                   {programasDoResultado.length > 0 && (
                     <span title={programasDoResultado.map(nomeDoPrograma).join(", ")}>
@@ -787,11 +775,11 @@ const Explorar = () => {
                     </span>
                   )}
                 </span>
-                {resultado.cache_hit && <span className="ml-1.5 text-xs bg-muted px-1.5 py-0.5 rounded">cache</span>}
+                {resultado.cache_hit && <span className="mt-indisp ml-1.5 !min-h-5 !px-2 align-middle !text-[11px]">cache</span>}
               </p>
               {resultado.cota_restante != null && (
                 <span
-                  className="text-[11px] text-muted-foreground/80 tabular-nums"
+                  className="text-xs tabular-nums text-muted-foreground"
                   title="Consultas restantes hoje na cota diária da fonte (renova às 21h, horário de Brasília)"
                 >
                   Cota da fonte: {resultado.cota_restante.toLocaleString("pt-BR")}
@@ -800,48 +788,49 @@ const Explorar = () => {
             </div>
 
             {/* Avisos */}
-            <div className="flex items-start gap-2 rounded-lg border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground mb-4">
-              <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+            <div className="mt-aviso">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-marca-viva" aria-hidden="true" />
               <p>
-                <strong className="font-semibold text-foreground">Valores estimados:</strong> milhas × cotação do milheiro + taxas.
+                <strong className="font-bold text-noite">Valores estimados:</strong> milhas × cotação do milheiro + taxas.
                 Taxas em moeda estrangeira são convertidas pelo câmbio turismo da tela, e o ranking é ordenado por esse valor.
                 A disponibilidade é a última vista pela fonte (coluna “Visto”) e pode ter mudado: confirme na Busca antes de cotar.
               </p>
             </div>
             {parcial && (
-              <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-900 dark:text-amber-200 mb-4">
-                <AlertTriangle className="h-3.5 w-3.5 mt-0.5 shrink-0" />
+              <div className="mt-aviso mt-aviso--alerta">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <p>Resultado parcial: parte das consultas à fonte falhou ou chegou ao limite. Destinos ou datas podem estar faltando.</p>
               </div>
             )}
 
             {ranking.length === 0 ? (
-              <div className="bg-card border border-border rounded-xl p-8 sm:p-12 text-center">
-                <MapPinOff className="h-10 w-10 text-muted-foreground mx-auto mb-3" />
-                <p className="text-foreground font-medium">Nenhum destino com disponibilidade</p>
-                <p className="text-muted-foreground text-sm mt-1 max-w-lg mx-auto">
+              <EstadoVazio
+                icone={<SearchX />}
+                titulo="Nenhum destino com disponibilidade"
+                acoes={(
+                  <>
+                    {diasNoPeriodo(resultado.data_ida, resultado.data_fim) < MAX_DIAS_PERIODO && (
+                      <button type="button" onClick={ampliarPeriodo} className="botao">
+                        Ampliar para {MAX_DIAS_PERIODO} dias
+                      </button>
+                    )}
+                    <button type="button" onClick={alterarBusca} className="botao botao--claro">Alterar busca</button>
+                  </>
+                )}
+              >
+                <p>
                   Nenhum dos {resultado.destinos_consultados.length} destinos consultados teve assento em milhas na
                   {" "}{rotuloCabine(resultado.cabine).toLowerCase()}
                   {programasDoResultado.length > 0 && ` (${resumoProgramas(programasDoResultado, nomeDoPrograma)})`}
                   {" "}entre {periodoResultado.replace(" a ", " e ")}.
                 </p>
-                <p className="text-muted-foreground text-sm mt-1 max-w-lg mx-auto">
-                  Tente ampliar o período, escolher outra região ou incluir mais destinos.
-                </p>
-                <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
-                  {diasNoPeriodo(resultado.data_ida, resultado.data_fim) < MAX_DIAS_PERIODO && (
-                    <Button onClick={ampliarPeriodo} className="bg-blue-600 hover:bg-blue-700 text-white">
-                      Ampliar para {MAX_DIAS_PERIODO} dias
-                    </Button>
-                  )}
-                  <Button variant="outline" onClick={alterarBusca}>Alterar busca</Button>
-                </div>
-              </div>
+                <p>Tente ampliar o período, escolher outra região ou incluir mais destinos.</p>
+              </EstadoVazio>
             ) : (
               <>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 mb-3">
-                  <div className="relative w-full sm:w-80">
-                    <Filter className="h-4 w-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                  <div className="campo flex w-full items-center gap-2 !py-0 sm:w-80">
+                    <Filter className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                     <label htmlFor="explorar-filtro" className="sr-only">Filtrar destinos</label>
                     <input
                       id="explorar-filtro"
@@ -852,44 +841,45 @@ const Explorar = () => {
                       onChange={(e) => setFiltro(e.target.value)}
                       placeholder="Filtrar destino: LAX, Miami, Itália…"
                       autoComplete="off"
-                      className="w-full h-9 rounded-md border border-border bg-background pl-9 pr-9 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="min-h-[44px] min-w-0 flex-1 bg-transparent text-sm text-foreground outline-none placeholder:text-muted-foreground"
                     />
                     {filtro && (
                       <button
                         type="button"
                         onClick={() => setFiltro("")}
                         aria-label="Limpar filtro"
-                        className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground hover:text-foreground hover:bg-muted"
+                        className="-mr-1 grid h-7 w-7 shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-lavanda hover:text-marca"
                       >
-                        <X className="h-3.5 w-3.5" />
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
                     )}
                   </div>
-                  <p className="text-xs text-muted-foreground" aria-live="polite">
+                  <p className="text-sm text-muted-foreground" aria-live="polite">
                     {filtro.trim()
                       ? `Mostrando ${rankingFiltrado.length} de ${ranking.length} destino${ranking.length !== 1 ? "s" : ""}`
                       : "Separe por vírgula para ver mais de um (ex.: LAX, MIA). Busca por IATA, cidade ou país."}
                   </p>
                 </div>
                 {programaDigitado && (
-                  <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground mb-3">
-                    <span className="flex-1 min-w-0">
-                      “{filtro.trim()}” parece o programa <strong className="text-foreground">{programaDigitado.nome}</strong>.
+                  <div role="status" className="mt-aviso mt-rev flex-wrap items-center gap-x-3 gap-y-2.5">
+                    <Info className="mt-0.5 h-4 w-4 shrink-0 self-start text-marca-viva" aria-hidden="true" />
+                    <span className="min-w-0 flex-[1_1_15rem]">
+                      “{filtro.trim()}” parece o programa <strong className="text-noite">{programaDigitado.nome}</strong>.
                       {" "}Este campo filtra destinos; para ver só os preços desse programa, a consulta precisa ser refeita com ele.
                     </span>
-                    <Button type="button" size="sm" variant="outline" onClick={() => { setFiltro(""); explorarComProgramas([programaDigitado.slug]); }}>
+                    <button type="button" className="botao botao--claro botao--p" onClick={() => { setFiltro(""); explorarComProgramas([programaDigitado.slug]); }}>
                       Explorar só com {programaDigitado.nome}
-                    </Button>
+                    </button>
                   </div>
                 )}
                 {rankingFiltrado.length === 0 ? (
-                  <div className="bg-card border border-border rounded-xl p-8 text-center">
-                    <p className="text-foreground font-medium">Nenhum destino corresponde a “{filtro.trim()}”</p>
-                    <p className="text-muted-foreground text-sm mt-1">
-                      O filtro procura no IATA, na cidade e no país dos {ranking.length} destinos com disponibilidade.
-                    </p>
-                    <Button variant="outline" className="mt-4" onClick={() => setFiltro("")}>Limpar filtro</Button>
-                  </div>
+                  <EstadoVazio
+                    icone={<SearchX />}
+                    titulo={`Nenhum destino corresponde a “${filtro.trim()}”`}
+                    acoes={<button type="button" className="botao botao--claro" onClick={() => setFiltro("")}>Limpar filtro</button>}
+                  >
+                    <p>O filtro procura no IATA, na cidade e no país dos {ranking.length} destinos com disponibilidade.</p>
+                  </EstadoVazio>
                 ) : (
                   <>
                     <TabelaRanking
@@ -902,37 +892,31 @@ const Explorar = () => {
                     />
                   </>
                 )}
-                <div className="flex items-center gap-3 mt-4 text-xs text-muted-foreground flex-wrap">
-                  <span className="flex items-center gap-1.5">
-                    <span className="inline-block w-8 h-5 rounded bg-green-600" /> Voo direto
+                <p className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
+                  <span className="flex items-center gap-2">
+                    <span className="mt-pts mt-pts--direto !min-h-4 w-8 !p-0" aria-hidden="true" /> Voo direto
                   </span>
-                  <span>•</span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="inline-block w-8 h-5 rounded bg-blue-600" /> Com conexão
+                  <span className="flex items-center gap-2">
+                    <span className="mt-pts mt-pts--conexao !min-h-4 w-8 !p-0" aria-hidden="true" /> Com conexão
                   </span>
-                  <span className="hidden sm:inline">•</span>
                   <span>Expanda um destino para ver o melhor valor de cada data.</span>
-                </div>
+                </p>
               </>
             )}
           </>
         )}
 
         {estado === "inicial" && (
-          <div className="flex flex-col items-center justify-center py-20 sm:py-28 text-center">
-            <Compass className="h-14 w-14 text-muted-foreground/20 mb-5" />
-            <p className="text-lg font-semibold text-foreground">Para onde está mais barato voar com milhas?</p>
-            <p className="text-muted-foreground text-sm mt-1 max-w-md">
+          <EstadoVazio icone={<Compass />} titulo="Para onde está mais barato voar com milhas?">
+            <p>
               Informe a origem, uma região (ou uma lista de aeroportos), o período e a cabine.
               O ranking mostra o destino mais barato primeiro, com o melhor valor de cada data.
             </p>
-            <p className="text-muted-foreground/80 text-xs mt-3">Dica: comece com uma região e 30 a 60 dias.</p>
-          </div>
+            <p className="text-xs">Dica: comece com uma região e 30 a 60 dias.</p>
+          </EstadoVazio>
         )}
-      </main>
-
-      <Footer />
-    </div>
+      </section>
+    </>
   );
 };
 

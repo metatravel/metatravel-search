@@ -5,9 +5,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import Navbar from "@/components/Navbar";
-import Footer from "@/components/Footer";
-import { KeyRound } from "lucide-react";
+import { KeyRound, LogIn } from "lucide-react";
+import { CartaoAcesso } from "@/components/mt/pecas";
 
 /**
  * Define (ou redefine) a senha de um usuário que chegou por link de convite
@@ -59,58 +58,51 @@ const DefinirSenha = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <Navbar />
-      <main className="flex-1 flex items-center justify-center pt-20 pb-12 px-4">
-        <div className="w-full max-w-md">
-          <div className="text-center mb-8">
-            <KeyRound className="h-10 w-10 text-gold mx-auto mb-3" />
-            <h1 className="text-2xl font-bold text-foreground">Definir senha</h1>
+    <CartaoAcesso titulo="Definir senha">
+      {temSessao === false ? (
+        <>
+          <p className="mt-aviso justify-center text-center">
+            O link de acesso expirou ou já foi usado. Peça um novo convite ao administrador
+            ou use a recuperação de senha na tela de login.
+          </p>
+          <Button className="mt-5 w-full" onClick={() => navigate("/login")}>
+            <LogIn aria-hidden="true" />
+            Ir para o login
+          </Button>
+        </>
+      ) : (
+        <form onSubmit={salvar} className="space-y-4">
+          <div>
+            <Label htmlFor="senha" className="mb-1.5 block">Nova senha</Label>
+            <Input
+              id="senha"
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={8}
+              value={senha}
+              onChange={(e) => setSenha(e.target.value)}
+            />
           </div>
-
-          {temSessao === false ? (
-            <div className="bg-card border border-border rounded-xl p-6 text-center space-y-4 shadow-sm">
-              <p className="text-muted-foreground">
-                O link de acesso expirou ou já foi usado. Peça um novo convite ao administrador
-                ou use a recuperação de senha na tela de login.
-              </p>
-              <Button variant="outline" onClick={() => navigate("/login")}>Ir para o login</Button>
-            </div>
-          ) : (
-            <form onSubmit={salvar} className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-sm">
-              <div className="space-y-2">
-                <Label htmlFor="senha">Nova senha</Label>
-                <Input
-                  id="senha"
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  minLength={8}
-                  value={senha}
-                  onChange={(e) => setSenha(e.target.value)}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="confirmacao">Confirmar senha</Label>
-                <Input
-                  id="confirmacao"
-                  type="password"
-                  autoComplete="new-password"
-                  required
-                  minLength={8}
-                  value={confirmacao}
-                  onChange={(e) => setConfirmacao(e.target.value)}
-                />
-              </div>
-              <Button type="submit" variant="gold" className="w-full" disabled={loading || temSessao === null}>
-                {loading ? "Salvando..." : "Salvar senha"}
-              </Button>
-            </form>
-          )}
-        </div>
-      </main>
-      <Footer />
-    </div>
+          <div>
+            <Label htmlFor="confirmacao" className="mb-1.5 block">Confirmar senha</Label>
+            <Input
+              id="confirmacao"
+              type="password"
+              autoComplete="new-password"
+              required
+              minLength={8}
+              value={confirmacao}
+              onChange={(e) => setConfirmacao(e.target.value)}
+            />
+          </div>
+          <Button type="submit" className="w-full" disabled={loading || temSessao === null}>
+            <KeyRound aria-hidden="true" />
+            {loading ? "Salvando..." : "Salvar senha"}
+          </Button>
+        </form>
+      )}
+    </CartaoAcesso>
   );
 };
 

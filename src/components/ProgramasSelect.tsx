@@ -99,13 +99,13 @@ export function ProgramasSelect({
   return (
     <div
       ref={raizRef}
-      className={cn("space-y-1 relative", className)}
+      className={cn("relative", className)}
       onBlur={(e) => {
         // Tab para fora do seletor fecha o painel.
         if (aberto && !raizRef.current?.contains(e.relatedTarget as Node | null)) setAberto(false);
       }}
     >
-      <span id={rotuloId} className="block text-xs font-medium text-muted-foreground">{label}</span>
+      <span id={rotuloId} className="rotulo">{label}</span>
       <button
         ref={botaoRef}
         id={id}
@@ -118,16 +118,13 @@ export function ProgramasSelect({
         onClick={() => setAberto((v) => !v)}
         onKeyDown={(e) => { if (e.key === "Escape" && aberto) { e.preventDefault(); fechar(true); } }}
         className={cn(
-          "w-full h-[38px] inline-flex items-center gap-1.5 px-3 rounded-lg border text-sm font-medium transition-colors",
-          "focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-60",
-          filtrando
-            ? "bg-primary/10 border-primary/30 text-primary"
-            : "bg-background border-border text-foreground hover:bg-muted",
+          "campo flex cursor-pointer items-center gap-2 text-left",
+          filtrando && "border-marca-viva/45 font-semibold text-marca",
         )}
       >
-        <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 opacity-70" />
-        <span className="flex-1 min-w-0 truncate text-left">{texto}</span>
-        <ChevronDown className={cn("h-3.5 w-3.5 shrink-0 opacity-60 transition-transform", aberto && "rotate-180")} />
+        <SlidersHorizontal className={cn("h-4 w-4 shrink-0", filtrando ? "text-marca-viva" : "text-muted-foreground")} aria-hidden="true" />
+        <span className="min-w-0 flex-1 truncate">{texto}</span>
+        <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", aberto && "rotate-180")} aria-hidden="true" />
       </button>
 
       {aberto && (
@@ -137,39 +134,42 @@ export function ProgramasSelect({
           role="dialog"
           aria-label="Escolher programas"
           onKeyDown={aoTeclarNoPainel}
-          className="absolute top-full mt-1 left-0 right-0 sm:right-auto lg:left-auto lg:right-0 z-50 bg-card border border-border rounded-xl shadow-lg p-3 sm:w-72 max-w-[calc(100vw-2rem)]"
+          className="absolute left-0 right-0 top-full z-50 mt-1.5 max-w-[calc(100vw-2rem)] rounded-2xl bg-card p-3 shadow-relevo-alto sm:right-auto sm:w-72 lg:left-auto lg:right-0"
         >
-          <div className="mb-2">
-            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Programas</span>
-            <p className="text-[11px] text-muted-foreground mt-0.5">Marque um ou mais. A escolha vale ao clicar em Explorar.</p>
+          <div className="mb-2 px-1">
+            <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-marca-viva">Programas</span>
+            <p className="mt-0.5 text-xs text-muted-foreground">Marque um ou mais. A escolha vale ao clicar em Explorar.</p>
           </div>
 
           {erro && !opcoes.length ? (
-            <p className="text-xs text-destructive py-1">
+            <p className="px-1 py-1 text-xs text-destructive">
               {erro}{" "}
-              <button type="button" onClick={onTentarNovamente} className="underline hover:no-underline">Tentar novamente</button>
+              <button type="button" onClick={onTentarNovamente} className="font-semibold underline hover:no-underline">Tentar novamente</button>
             </p>
           ) : (
-            <div role="group" aria-labelledby={rotuloId} className="max-h-64 overflow-y-auto -mx-1 px-1 space-y-0.5">
-              <label className="flex items-center gap-2 px-1 py-1 rounded cursor-pointer text-sm font-medium hover:bg-muted focus-within:bg-muted border-b border-border/60 mb-1 pb-1.5">
+            <div role="group" aria-labelledby={rotuloId} className="-mx-1 max-h-64 space-y-0.5 overflow-y-auto px-1">
+              <label className="mb-1 flex cursor-pointer items-center gap-2.5 rounded-xl border-b border-border/70 px-2 py-1.5 pb-2 text-sm font-semibold text-noite hover:bg-lavanda focus-within:bg-lavanda">
                 <input
                   type="checkbox"
-                  className="rounded accent-primary"
+                  className="h-4 w-4 shrink-0 accent-[hsl(var(--marca-viva-hsl))]"
                   checked={selecao === null}
                   onChange={() => onChange(null)}
                 />
-                <span className="w-6 h-6 shrink-0" aria-hidden="true" />
+                <span className="h-7 w-7 shrink-0" aria-hidden="true" />
                 <span>Todos os programas</span>
               </label>
               {opcoes.map((o) => (
-                <label key={o.slug} className="flex items-center gap-2 px-1 py-1 rounded cursor-pointer text-sm hover:bg-muted focus-within:bg-muted">
+                <label key={o.slug} className="flex cursor-pointer items-center gap-2.5 rounded-xl px-2 py-1.5 text-sm text-foreground hover:bg-lavanda focus-within:bg-lavanda">
                   <input
                     type="checkbox"
-                    className="rounded accent-primary"
+                    className="h-4 w-4 shrink-0 accent-[hsl(var(--marca-viva-hsl))]"
                     checked={marcado(o.slug)}
                     onChange={() => alternar(o.slug)}
                   />
-                  <span className="w-6 h-6 shrink-0 flex items-center justify-center" aria-hidden="true">
+                  <span
+                    className="grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-lg bg-white shadow-[0_0_0_1px_oklch(0.384_0.192_297.1/10%),0_4px_8px_-6px_oklch(0.277_0.124_298.4/45%)] [&_img]:h-5 [&_img]:w-5"
+                    aria-hidden="true"
+                  >
                     <AirlineLogo programa={o.slug} />
                   </span>
                   <span className="truncate">{o.nome}</span>

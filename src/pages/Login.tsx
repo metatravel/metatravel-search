@@ -5,9 +5,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import Navbar from "@/components/Navbar";
-import Footer from "@/components/Footer";
-import { Plane } from "lucide-react";
+import { LogIn } from "lucide-react";
+import { CartaoAcesso } from "@/components/mt/pecas";
 
 const Login = () => {
   const navigate = useNavigate();
@@ -46,40 +45,43 @@ const Login = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <Navbar />
-      <main className="flex-1 flex items-center justify-center pt-20 pb-12 px-4">
-        <div className="w-full max-w-md">
-          <div className="text-center mb-8">
-            <Plane className="h-10 w-10 text-gold mx-auto mb-3" />
-            <h1 className="text-2xl font-bold text-foreground">Entrar no MetaTravel</h1>
-          </div>
-          <form onSubmit={handleLogin} className="bg-card border border-border rounded-xl p-6 space-y-4 shadow-sm">
-            <div className="space-y-2">
-              <Label htmlFor="email">E-mail</Label>
-              <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">Senha</Label>
-              <Input id="password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-            </div>
-            <Button type="submit" variant="gold" className="w-full" disabled={loading}>
-              {loading ? "Entrando..." : "Entrar"}
-            </Button>
-            <p className="text-sm text-center text-muted-foreground">
-              <button type="button" onClick={recuperarSenha} className="text-gold font-medium hover:underline">
-                Esqueci minha senha
-              </button>
-            </p>
-            <p className="text-sm text-center text-muted-foreground">
-              Não tem conta?{" "}
-              <Link to="/cadastro" className="text-gold font-medium hover:underline">Cadastre-se</Link>
-            </p>
-          </form>
+    <CartaoAcesso
+      titulo="Entrar no MetaTravel"
+      rodape={
+        <>
+          <p>
+            <button
+              type="button"
+              onClick={recuperarSenha}
+              className="font-semibold text-marca underline-offset-4 hover:underline"
+            >
+              Esqueci minha senha
+            </button>
+          </p>
+          <p>
+            Não tem conta?{" "}
+            <Link to="/cadastro" className="font-bold text-marca underline-offset-4 hover:underline">
+              Cadastre-se
+            </Link>
+          </p>
+        </>
+      }
+    >
+      <form onSubmit={handleLogin} className="space-y-4">
+        <div>
+          <Label htmlFor="email" className="mb-1.5 block">E-mail</Label>
+          <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         </div>
-      </main>
-      <Footer />
-    </div>
+        <div>
+          <Label htmlFor="password" className="mb-1.5 block">Senha</Label>
+          <Input id="password" type="password" required value={password} onChange={(e) => setPassword(e.target.value)} />
+        </div>
+        <Button type="submit" className="w-full" disabled={loading}>
+          <LogIn aria-hidden="true" />
+          {loading ? "Entrando..." : "Entrar"}
+        </Button>
+      </form>
+    </CartaoAcesso>
   );
 };
 

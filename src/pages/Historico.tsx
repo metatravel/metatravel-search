@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { mensagemErro, minhasBuscas, type BuscaLogItem as BuscaLog } from "@/lib/api";
 import { toast } from "sonner";
 import { formatDataBR } from "@/lib/datas";
-import { RefreshCw, History } from "lucide-react";
-import Navbar from "@/components/Navbar";
-import Footer from "@/components/Footer";
+import { RefreshCw, History, Search } from "lucide-react";
+import { Estado, PageHeading } from "@/components/mt/pecas";
 
 const cabineLabel: Record<string, string> = {
   economica: "Econômica",
@@ -45,53 +45,62 @@ const Historico = () => {
   };
 
   return (
-    <div className="min-h-screen flex flex-col">
-      <Navbar />
-      <main className="flex-1 pt-24 pb-12">
-        <div className="container mx-auto px-4 max-w-3xl">
-          <div className="flex items-center gap-3 mb-8">
-            <History className="h-7 w-7 text-gold" />
-            <h1 className="text-2xl font-bold text-foreground">Minhas Buscas</h1>
-          </div>
+    <>
+      <PageHeading eyebrow="Histórico" titulo="Minhas Buscas" />
 
-          {loading ? (
-            <div className="text-center py-12 text-muted-foreground">Carregando...</div>
-          ) : buscas.length === 0 ? (
-            <div className="bg-card border border-border rounded-xl p-12 text-center">
-              <p className="text-muted-foreground">Você ainda não fez nenhuma busca.</p>
-              <Button variant="gold" className="mt-4" onClick={() => navigate("/busca")}>
-                Buscar agora
-              </Button>
+      {loading ? (
+        <div className="mx-auto flex w-full max-w-3xl flex-col gap-3" aria-busy="true">
+          <span className="sr-only" role="status">Carregando...</span>
+          {[0, 1, 2].map((i) => (
+            <div key={i} className="superficie grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-5 py-4" aria-hidden="true">
+              <div className="space-y-2">
+                <Skeleton className="h-5 w-32" />
+                <Skeleton className="h-4 w-56 max-w-full" />
+                <Skeleton className="h-3 w-36" />
+              </div>
+              <Skeleton className="h-9 w-24" />
             </div>
-          ) : (
-            <div className="space-y-3">
-              {buscas.map((b) => (
-                <div key={b.id} className="bg-card border border-border rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <p className="font-semibold text-foreground">
-                      {b.origem} → {b.destino}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                      {formatDataBR(b.data_ida)}
-                      {b.data_volta && ` — ${formatDataBR(b.data_volta)}`}
-                      {" · "}
-                      {cabineLabel[b.cabine] ?? b.cabine}
-                    </p>
-                    <p className="text-xs text-muted-foreground mt-1">
-                      Buscado em {new Date(b.criado_em).toLocaleDateString("pt-BR")}
-                    </p>
-                  </div>
-                  <Button variant="outline" size="sm" onClick={() => refazer(b)}>
-                    <RefreshCw className="h-4 w-4" /> Refazer
-                  </Button>
-                </div>
-              ))}
-            </div>
-          )}
+          ))}
         </div>
-      </main>
-      <Footer />
-    </div>
+      ) : buscas.length === 0 ? (
+        <Estado
+          icone={<History />}
+          titulo="Você ainda não fez nenhuma busca."
+          acoes={
+            <Button onClick={() => navigate("/busca")}>
+              <Search aria-hidden="true" /> Buscar agora
+            </Button>
+          }
+        />
+      ) : (
+        <ul className="mx-auto flex w-full max-w-3xl flex-col gap-3">
+          {buscas.map((b) => (
+            <li
+              key={b.id}
+              className="superficie superficie--eleva mt-rev grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-5 py-4"
+            >
+              <div className="min-w-0">
+                <p className="truncate font-titulo text-lg font-extrabold text-noite">
+                  {b.origem} → {b.destino}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {formatDataBR(b.data_ida)}
+                  {b.data_volta && ` — ${formatDataBR(b.data_volta)}`}
+                  {" · "}
+                  {cabineLabel[b.cabine] ?? b.cabine}
+                </p>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Buscado em {new Date(b.criado_em).toLocaleDateString("pt-BR")}
+                </p>
+              </div>
+              <Button variant="outline" size="sm" className="shrink-0" onClick={() => refazer(b)}>
+                <RefreshCw className="h-4 w-4" /> Refazer
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 };
 

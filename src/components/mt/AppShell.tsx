@@ -170,12 +170,12 @@ export function AppShell({ children }: { children: ReactNode }) {
           {children}
         </main>
 
-        <footer className="superficie mt-8 grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-6 py-5">
+        <footer className="superficie mt-8 flex flex-col items-start gap-3 px-6 py-5 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4">
           <div className="flex min-w-0 items-center gap-3">
             <img src={MARCA.src} alt="" width={MARCA.largura} height={MARCA.altura} loading="lazy" className="h-10 w-auto shrink-0" />
-            <img src={LOGOTIPO.src} alt="MetaTravel Buscador" width={LOGOTIPO.largura} height={LOGOTIPO.altura} loading="lazy" className="h-auto w-32 min-w-0 object-contain sm:w-40" />
+            <img src={LOGOTIPO.src} alt="MetaTravel Buscador" width={LOGOTIPO.largura} height={LOGOTIPO.altura} loading="lazy" className="h-auto w-36 shrink-0 object-contain sm:w-40" />
           </div>
-          <p className="text-right text-xs text-muted-foreground sm:text-sm">
+          <p className="text-xs text-muted-foreground sm:text-right sm:text-sm">
             © {new Date().getFullYear()} MetaTravel. Todos os direitos reservados.
           </p>
         </footer>

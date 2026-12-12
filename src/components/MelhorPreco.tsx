@@ -16,6 +16,20 @@ function rotuloRota(lista: string): string {
   return lista.split(",").map((s) => s.trim()).filter(Boolean).join(", ");
 }
 
+/** Legenda das cores das milhas (selo verde = voo direto, azul = com conexão). Usada também na tabela do /busca. */
+export function LegendaParadas() {
+  return (
+    <p className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
+      <span className="flex items-center gap-2">
+        <span className="mt-pts mt-pts--direto !min-h-4 w-8 !p-0" aria-hidden="true" /> Voo direto
+      </span>
+      <span className="flex items-center gap-2">
+        <span className="mt-pts mt-pts--conexao !min-h-4 w-8 !p-0" aria-hidden="true" /> Com conexão
+      </span>
+    </p>
+  );
+}
+
 function CardTop({ dia, mostrarRota, cotacoes, onClick }: {
   dia: MelhorDoDia; mostrarRota: boolean; cotacoes: Cotacoes | null; onClick: () => void;
 }) {
@@ -24,33 +38,34 @@ function CardTop({ dia, mostrarRota, cotacoes, onClick }: {
     <button
       type="button"
       onClick={onClick}
-      className="text-left bg-background border border-border rounded-xl p-3 transition-colors hover:border-primary/40 hover:bg-muted/30 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring min-w-0"
+      className="mt-dia mt-dia--top h-full w-full min-w-0 !gap-2 !p-4"
     >
-      <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center justify-center rounded px-1.5 text-[11px] font-bold leading-5 bg-green-600 text-white">
+      <span className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span className="mt-rank">
           {dia.posicao}º<span className="sr-only"> mais barata:</span>
         </span>
-        <span className="text-[11px] text-muted-foreground truncate">
+        <span className="truncate">
           {dia.atualizado_em ? vistoHa(dia.atualizado_em) : ""}<span className="sr-only">,</span>
         </span>
-      </div>
-      <p className="mt-2 text-sm font-semibold text-foreground">
+      </span>
+      <span className="text-[15px] font-extrabold text-noite">
         {formatDataCurta(dia.data)}
-        <span className="font-normal text-muted-foreground">/{dia.data.slice(0, 4)}</span>
-      </p>
-      <div className="mt-0.5 text-base"><TotalBrl info={info} cotacoes={cotacoes} interativo={false} /></div>
-      <div className="mt-2 flex items-center gap-1.5 min-w-0">
-        <span className={cn("shrink-0 inline-block px-2 py-0.5 rounded text-[11px] font-bold text-white", info.paradas === 0 ? "bg-green-600" : "bg-blue-600")}>
-          {info.milhas.toLocaleString("pt-BR")} pts
-          <span className="sr-only">{info.paradas === 0 ? ", voo direto" : ", com conexão"}</span>
+        <span className="font-medium text-muted-foreground">/{dia.data.slice(0, 4)}</span>
+      </span>
+      <span className="text-xl leading-tight"><TotalBrl info={info} cotacoes={cotacoes} interativo={false} /></span>
+      <span className={cn("mt-pts self-start", info.paradas === 0 ? "mt-pts--direto" : "mt-pts--conexao")}>
+        {info.milhas.toLocaleString("pt-BR")} pts
+        <span className="sr-only">{info.paradas === 0 ? ", voo direto" : ", com conexão"}</span>
+      </span>
+      <span className="flex min-w-0 items-center gap-2 text-sm font-semibold text-foreground">
+        {/* selo do logo um pouco menor que o da tabela, como no cartão do protótipo */}
+        <span className="shrink-0 [&_.mt-logo]:h-7 [&_.mt-logo]:w-7 [&_.mt-logo]:rounded-lg [&_img]:h-[18px] [&_img]:w-[18px]">
+          <AirlineLogo programa={dia.programa!} moldura />
         </span>
-      </div>
-      <div className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground min-w-0">
-        <span className="shrink-0 w-5 h-5 flex items-center justify-center [&_img]:w-5 [&_img]:h-5"><AirlineLogo programa={dia.programa!} /></span>
         <span className="truncate">{nomePrograma(dia.programa!)}</span>
-      </div>
+      </span>
       {mostrarRota && dia.rota && (
-        <p className="mt-1 font-mono text-[11px] font-semibold text-blue-500 truncate">{dia.rota}</p>
+        <span className="mt-iata truncate !text-[11px]">{dia.rota}</span>
       )}
       <span className="sr-only">. Abrir detalhes</span>
     </button>
@@ -70,24 +85,24 @@ function Secao({ secao, titulo, cabine, mostrarSentido, cotacoes, onSelecionar, 
     : dias[0] ? formatDataBR(dias[0].data) : "";
 
   return (
-    <section className="bg-card border border-border rounded-xl p-4 sm:p-5" aria-label={`Melhor preço ${secao.sentido}`}>
-      <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1 mb-4">
+    <section className="superficie mt-rev p-5 md:p-7" aria-label={`Melhor preço ${secao.sentido}`}>
+      <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
         <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
             {mostrarSentido && (
               <span className={cn(
-                "text-[10px] font-medium px-1.5 py-0.5 rounded",
-                secao.sentido === "volta" ? "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200" : "bg-muted text-muted-foreground",
+                "self-center rounded-md px-1.5 py-0.5 text-[10px] font-bold",
+                secao.sentido === "volta" ? "bg-alerta-fundo text-alerta" : "bg-lavanda text-muted-foreground",
               )}>
                 {secao.sentido}
               </span>
             )}
-            <h3 className="font-mono text-base font-semibold text-foreground">{titulo}</h3>
-            <span className="text-sm text-muted-foreground">· {rotuloCabine(cabine)}</span>
+            <h2 className="font-mono text-xl font-extrabold text-noite">{titulo}</h2>
+            <span className="text-base font-semibold text-muted-foreground">· {rotuloCabine(cabine)}</span>
           </div>
-          <p className="text-xs text-muted-foreground mt-0.5">{periodo}</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">{periodo}</p>
         </div>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           {dias.length} data{dias.length !== 1 ? "s" : ""} · {contagem.com_valor} com valor
           {contagem.sem_valor > 0 && <> · {contagem.sem_valor} sem valor em R$</>}
           {" "}· {contagem.sem_disponibilidade} sem disponibilidade
@@ -95,19 +110,21 @@ function Secao({ secao, titulo, cabine, mostrarSentido, cotacoes, onSelecionar, 
         </p>
       </header>
 
-      <h4 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-2">
+      <h3 className="mb-3 mt-6 text-[11px] font-extrabold uppercase tracking-[0.16em] text-muted-foreground">
         {top.length > 1 ? `${top.length} datas mais baratas` : "Data mais barata"}
-      </h4>
+      </h3>
       {top.length > 0 ? (
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2 sm:gap-3">
+        <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
           {top.map((d) => (
-            <CardTop key={d.data} dia={d} mostrarRota={mostrarRota} cotacoes={cotacoes} onClick={() => onSelecionar(d)} />
+            <li key={d.data} className="min-w-0">
+              <CardTop dia={d} mostrarRota={mostrarRota} cotacoes={cotacoes} onClick={() => onSelecionar(d)} />
+            </li>
           ))}
-        </div>
+        </ul>
       ) : (
-        <div className="flex flex-wrap items-start gap-2 rounded-lg border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
-          <Info className="h-4 w-4 mt-0.5 shrink-0" />
-          <p className="flex-1 min-w-[200px]">
+        <div className="mt-aviso flex-wrap items-start">
+          <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <p className="min-w-[200px] flex-1">
             {comOferta > 0
               ? "Nenhuma data tem valor em R$: os programas encontrados não têm cotação do milheiro. Veja as milhas de cada data abaixo."
               : contagem.fora_dos_filtros > 0
@@ -115,14 +132,14 @@ function Secao({ secao, titulo, cabine, mostrarSentido, cotacoes, onSelecionar, 
                 : `Nenhuma disponibilidade em ${rotuloCabine(cabine)} no período.`}
           </p>
           {comOferta === 0 && contagem.fora_dos_filtros > 0 && onLimparFiltros && (
-            <button type="button" onClick={onLimparFiltros} className="text-sm font-medium text-blue-600 hover:underline">
+            <button type="button" onClick={onLimparFiltros} className="text-sm font-bold text-marca-viva hover:underline">
               Limpar filtros
             </button>
           )}
         </div>
       )}
 
-      <h4 className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mt-6 mb-2">Todas as datas</h4>
+      <h3 className="mb-3 mt-7 text-[11px] font-extrabold uppercase tracking-[0.16em] text-muted-foreground">Todas as datas</h3>
       <CalendarioPrecos
         dias={dias}
         mostrarRota={mostrarRota}
@@ -172,29 +189,25 @@ export function MelhorPreco({
   const destino = rotuloRota(resultado.destino);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-medium text-muted-foreground">Cabine</span>
-          <div role="group" aria-label="Cabine do melhor preço" className="inline-flex flex-wrap rounded-lg border border-border bg-background p-0.5">
+    <div className="flex min-w-0 flex-col gap-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="text-sm font-semibold text-muted-foreground">Cabine</span>
+          <div role="group" aria-label="Cabine do melhor preço" className="mt-seg flex-wrap">
             {cabinesDisponiveis.map((c) => (
               <button
                 key={c}
                 type="button"
                 aria-pressed={c === cabine}
                 onClick={() => setCabineEscolhida(c)}
-                className={cn(
-                  "px-2.5 py-1 rounded-md text-xs font-semibold transition-colors",
-                  c === cabine ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
-                )}
               >
                 {rotuloCabine(c)}
               </button>
             ))}
           </div>
         </div>
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-          <CalendarDays className="h-3.5 w-3.5 shrink-0" />
+        <p className="flex items-start gap-2 text-sm text-muted-foreground">
+          <CalendarDays className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
           Menor total em R$ por data (milhas × milheiro + taxas). Clique numa data para ver os voos.
         </p>
       </div>
@@ -211,6 +224,8 @@ export function MelhorPreco({
           onLimparFiltros={onLimparFiltros}
         />
       ))}
+
+      <LegendaParadas />
     </div>
   );
 }

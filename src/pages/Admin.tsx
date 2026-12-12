@@ -3,11 +3,11 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Pencil, Trash2, Plus, Check, X, History, ToggleLeft, ToggleRight } from "lucide-react";
-import Navbar from "@/components/Navbar";
-import Footer from "@/components/Footer";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Pencil, Trash2, Plus, Check, X, History } from "lucide-react";
 import Modal from "@/components/Modal";
 import { AirlineLogo as LogoPrograma } from "@/components/AirlineLogo";
+import { PageHeading } from "@/components/mt/pecas";
 import {
   adminListarProgramas,
   adminCriarPrograma,
@@ -53,13 +53,28 @@ const PROGRAMAS_CATALOGO = [
   { slug: "velocity",       nome: "Virgin Australia Velocity", moeda: "USD" },
 ];
 
+/** Logo do programa no selo branco em relevo (.mt-logo). */
 function AirlineLogo({ slug }: { slug: string }) {
-  return <LogoPrograma programa={slug} />;
+  return <LogoPrograma programa={slug} moldura />;
 }
 
 function formatDate(iso: string | null): string {
   if (!iso) return "—";
   return new Date(iso).toLocaleDateString("pt-BR");
+}
+
+/** Botão "×" do canto dos diálogos. */
+function BotaoFechar({ onClick }: { onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="Fechar"
+      className="absolute right-4 top-4 grid h-8 w-8 place-items-center rounded-xl text-muted-foreground transition-colors hover:bg-accent hover:text-marca"
+    >
+      <X className="h-4 w-4" />
+    </button>
+  );
 }
 
 // ── Modais ────────────────────────────────────────────────────────────────────
@@ -100,50 +115,59 @@ function ModalCotacao({
   };
 
   return (
-    <Modal onClose={onClose} labelledBy="cotacao-titulo" className="p-6 max-w-sm">
-        <div className="flex items-center justify-between mb-4">
-          <div className="flex items-center gap-2">
-            <AirlineLogo slug={programa.slug} />
-            <h2 id="cotacao-titulo" className="font-bold text-foreground">{programa.nome}</h2>
+    <Modal onClose={onClose} labelledBy="cotacao-titulo" className="max-w-md p-6">
+      <BotaoFechar onClick={onClose} />
+      <div className="mb-5 flex items-center gap-3 pr-10">
+        <AirlineLogo slug={programa.slug} />
+        <h2 id="cotacao-titulo" className="min-w-0 truncate text-xl font-extrabold text-noite">{programa.nome}</h2>
+      </div>
+
+      <div className="space-y-5">
+        <div>
+          <Label htmlFor="cotacao-valor" className="mb-1.5 block">Nova cotação (R$ / 1.000 milhas)</Label>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+            <Input
+              id="cotacao-valor"
+              inputMode="decimal"
+              value={valor}
+              onChange={(e) => setValor(e.target.value)}
+              placeholder="Ex: 25,00"
+              onKeyDown={(e) => e.key === "Enter" && salvar()}
+            />
+            <Button
+              onClick={salvar}
+              disabled={loading}
+              variant="gold"
+              size="icon"
+              className="!h-[46px] !w-[46px] rounded-[14px]"
+              aria-label="Salvar cotação"
+              title="Salvar cotação"
+            >
+              <Check className="h-4 w-4" />
+            </Button>
           </div>
-          <button type="button" onClick={onClose} aria-label="Fechar" className="text-muted-foreground hover:text-foreground">
-            <X className="h-4 w-4" />
-          </button>
         </div>
 
-        <div className="space-y-3">
+        {historico.length > 0 && (
           <div>
-            <Label>Nova cotação (R$ / 1.000 milhas)</Label>
-            <div className="flex gap-2 mt-1">
-              <Input
-                value={valor}
-                onChange={(e) => setValor(e.target.value)}
-                placeholder="Ex: 25,00"
-                onKeyDown={(e) => e.key === "Enter" && salvar()}
-              />
-              <Button onClick={salvar} disabled={loading} variant="gold" size="sm">
-                <Check className="h-4 w-4" />
-              </Button>
-            </div>
+            <p className="mb-2 flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.16em] text-muted-foreground">
+              <History className="h-3.5 w-3.5" aria-hidden="true" /> Histórico
+            </p>
+            <ul className="max-h-48 overflow-y-auto rounded-2xl bg-white shadow-afundado">
+              {historico.map((c) => (
+                <li
+                  key={c.id}
+                  className="grid grid-cols-3 items-center gap-2 border-t border-border px-4 py-2 text-sm first:border-t-0"
+                >
+                  <span className="whitespace-nowrap font-mono font-semibold text-noite">R$ {Number(c.valor_brl).toFixed(2).replace(".", ",")}</span>
+                  <span className="text-center text-muted-foreground">{formatDate(c.vigente_desde)}</span>
+                  <span className="truncate text-right text-muted-foreground">{c.fonte}</span>
+                </li>
+              ))}
+            </ul>
           </div>
-
-          {historico.length > 0 && (
-            <div>
-              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-1 flex items-center gap-1">
-                <History className="h-3 w-3" /> Histórico
-              </p>
-              <div className="max-h-40 overflow-y-auto space-y-1">
-                {historico.map((c) => (
-                  <div key={c.id} className="flex justify-between text-xs px-2 py-1 rounded bg-muted/50">
-                    <span className="text-foreground font-mono">R$ {Number(c.valor_brl).toFixed(2).replace(".", ",")}</span>
-                    <span className="text-muted-foreground">{formatDate(c.vigente_desde)}</span>
-                    <span className="text-muted-foreground">{c.fonte}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
+        )}
+      </div>
     </Modal>
   );
 }
@@ -186,62 +210,87 @@ function ModalNovoPrograma({
   };
 
   return (
-    <Modal onClose={onClose} labelledBy="novo-programa-titulo" className="p-6 max-w-lg">
-        <div className="flex items-center justify-between mb-4">
-          <h2 id="novo-programa-titulo" className="font-bold text-foreground">Adicionar Programa</h2>
-          <button type="button" onClick={onClose} aria-label="Fechar" className="text-muted-foreground hover:text-foreground">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
+    <Modal onClose={onClose} labelledBy="novo-programa-titulo" className="max-w-xl p-6">
+      <BotaoFechar onClick={onClose} />
+      <h2 id="novo-programa-titulo" className="mb-4 pr-10 text-xl font-extrabold text-noite">Adicionar Programa</h2>
 
-        <Input
-          placeholder="Buscar programa..."
-          value={busca}
-          onChange={(e) => setBusca(e.target.value)}
-          className="mb-3"
-        />
+      <Input
+        placeholder="Buscar programa..."
+        aria-label="Buscar programa"
+        value={busca}
+        onChange={(e) => setBusca(e.target.value)}
+        className="mb-4"
+      />
 
-        <div className="grid grid-cols-2 gap-2 max-h-80 overflow-y-auto pr-1">
-          {disponiveis.length === 0 && (
-            <p className="col-span-2 text-center text-muted-foreground text-sm py-6">
-              {busca ? "Nenhum programa encontrado" : "Todos os programas já foram adicionados"}
-            </p>
-          )}
-          {disponiveis.map((p) => {
-            const isSel = selecionado?.slug === p.slug;
-            return (
-              <button
-                key={p.slug}
-                onClick={() => setSelecionado(isSel ? null : p)}
-                className={`flex items-center gap-3 rounded-lg border px-3 py-2.5 text-left transition-colors ${
-                  isSel
-                    ? "border-primary bg-primary/10 text-foreground"
-                    : "border-border hover:border-primary/50 hover:bg-muted/30"
-                }`}
-              >
-                <span className="flex-shrink-0"><LogoPrograma programa={p.slug} /></span>
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-foreground truncate">{p.nome}</p>
-                  <p className="text-xs text-muted-foreground">{p.moeda}</p>
-                </div>
-                {isSel && <Check className="h-4 w-4 text-primary ml-auto flex-shrink-0" />}
-              </button>
-            );
-          })}
-        </div>
+      <div className="-mx-1 grid max-h-[52vh] gap-2 sm:max-h-80 overflow-y-auto px-1 py-1 sm:grid-cols-2">
+        {disponiveis.length === 0 && (
+          <p className="mt-aviso justify-center sm:col-span-2">
+            {busca ? "Nenhum programa encontrado" : "Todos os programas já foram adicionados"}
+          </p>
+        )}
+        {disponiveis.map((p) => {
+          const isSel = selecionado?.slug === p.slug;
+          return (
+            <button
+              key={p.slug}
+              type="button"
+              aria-pressed={isSel}
+              onClick={() => setSelecionado(isSel ? null : p)}
+              className={`flex min-w-0 items-center gap-3 rounded-[14px] bg-white p-3 text-left transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 ${
+                isSel
+                  ? "shadow-[0_0_0_2px_var(--marca-viva),var(--relevo)]"
+                  : "shadow-relevo hover:shadow-relevo-alto"
+              }`}
+            >
+              <AirlineLogo slug={p.slug} />
+              <span className="min-w-0">
+                <span className="block truncate text-sm font-bold text-noite">{p.nome}</span>
+                <span className="text-xs text-muted-foreground">{p.moeda}</span>
+              </span>
+              {isSel && <Check className="ml-auto h-4 w-4 flex-shrink-0 text-marca-viva" aria-hidden="true" />}
+            </button>
+          );
+        })}
+      </div>
 
-        <div className="mt-4 flex gap-2">
-          <Button variant="outline" className="flex-1" onClick={onClose}>Cancelar</Button>
-          <Button
-            variant="gold"
-            className="flex-1"
-            disabled={!selecionado || loading}
-            onClick={salvar}
-          >
-            <Plus className="h-4 w-4" />
-            {selecionado ? `Adicionar ${selecionado.nome}` : "Selecione um programa"}
-          </Button>
-        </div>
+      <div className="mt-5 grid grid-cols-2 gap-3">
+        <Button variant="outline" className="min-w-0" onClick={onClose}>Cancelar</Button>
+        <Button
+          variant="gold"
+          className="min-w-0"
+          disabled={!selecionado || loading}
+          onClick={salvar}
+        >
+          <Plus className="h-4 w-4" />
+          <span className="truncate">{selecionado ? `Adicionar ${selecionado.nome}` : "Selecione um programa"}</span>
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+/** Confirmação de remoção (mesmos botões "Confirmar" e "Cancelar" de antes, agora em diálogo). */
+function ModalRemover({
+  programa,
+  onConfirmar,
+  onCancelar,
+}: {
+  programa: ProgramaAdmin;
+  onConfirmar: () => void;
+  onCancelar: () => void;
+}) {
+  return (
+    <Modal onClose={onCancelar} labelledBy="remover-titulo" className="max-w-lg p-6">
+      <h2 id="remover-titulo" className="text-lg font-extrabold text-noite">Remover {programa.nome}?</h2>
+      <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+        O programa deixa de aparecer nas buscas e na conversão para reais.
+      </p>
+      <div className="mt-6 flex flex-wrap justify-end gap-2">
+        <Button variant="outline" onClick={onCancelar}>Cancelar</Button>
+        <button type="button" className="botao botao--perigo" onClick={onConfirmar}>
+          <Trash2 aria-hidden="true" /> Confirmar
+        </button>
+      </div>
     </Modal>
   );
 }
@@ -298,97 +347,126 @@ const Admin = () => {
     }
   };
 
-  return (
-    <div className="min-h-screen flex flex-col">
-      <Navbar />
-      <main className="flex-1 pt-24 pb-12">
-        <div className="container mx-auto px-4">
-          <div className="flex items-center justify-between mb-6">
-            <div>
-              <h1 className="text-2xl font-bold text-foreground">Administração</h1>
-              <p className="text-muted-foreground text-sm mt-0.5">Cotação do milheiro por programa</p>
-            </div>
-            <Button variant="gold" onClick={() => setModalNovo(true)}>
-              <Plus className="h-4 w-4" /> Novo programa
-            </Button>
-          </div>
+  const programaRemovendo = confirmDelete === null ? null : programas.find((p) => p.id === confirmDelete) ?? null;
 
-          {loading ? (
-            <div className="text-center py-16 text-muted-foreground">Carregando...</div>
-          ) : (
-            <div className="bg-card border border-border rounded-xl overflow-hidden">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-border bg-muted/50">
-                    <th className="text-left px-4 py-3 font-semibold text-foreground">Programa</th>
-                    <th className="text-left px-4 py-3 font-semibold text-foreground">Slug</th>
-                    <th className="text-right px-4 py-3 font-semibold text-foreground">R$ / 1.000 pts</th>
-                    <th className="text-left px-4 py-3 font-semibold text-foreground">Vigente desde</th>
-                    <th className="text-center px-4 py-3 font-semibold text-foreground">Status</th>
-                    <th className="text-center px-4 py-3 font-semibold text-foreground">Ações</th>
+  return (
+    <>
+      <PageHeading
+        eyebrow="Administração"
+        titulo="Administração"
+        descricao="Cotação do milheiro por programa"
+        acoes={
+          <Button variant="gold" onClick={() => setModalNovo(true)}>
+            <Plus className="h-4 w-4" /> Novo programa
+          </Button>
+        }
+      />
+
+      <div className="mt-tabela-caixa mt-rev">
+        <div className="mt-tabela-rolagem">
+          <table className="mt-tabela min-w-[760px]" aria-busy={loading || undefined}>
+            <thead>
+              <tr>
+                <th scope="col">Programa</th>
+                <th scope="col">Slug</th>
+                <th scope="col" className="!text-right">R$ / 1.000 pts</th>
+                <th scope="col">Vigente desde</th>
+                <th scope="col">Status</th>
+                <th scope="col">Ações</th>
+              </tr>
+            </thead>
+            <tbody>
+              {loading ? (
+                [0, 1, 2, 3, 4].map((i) => (
+                  <tr key={i} aria-hidden={i > 0 || undefined}>
+                    <td>
+                      {i === 0 && <span className="sr-only" role="status">Carregando...</span>}
+                      <span className="flex items-center gap-3">
+                        <Skeleton className="h-[34px] w-[34px] !rounded-[11px]" />
+                        <Skeleton className="h-4 w-40" />
+                      </span>
+                    </td>
+                    <td><Skeleton className="h-3.5 w-20" /></td>
+                    <td><Skeleton className="ml-auto h-4 w-20" /></td>
+                    <td><Skeleton className="h-3.5 w-20" /></td>
+                    <td><Skeleton className="h-6 w-11" /></td>
+                    <td>
+                      <span className="flex gap-2">
+                        <Skeleton className="h-[38px] w-[38px] !rounded-xl" />
+                        <Skeleton className="h-[38px] w-[38px] !rounded-xl" />
+                      </span>
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {programas.map((p) => (
-                    <tr key={p.id} className={`border-b border-border last:border-0 transition-colors hover:bg-muted/20 ${!p.ativo ? "opacity-50" : ""}`}>
-                      <td className="px-4 py-3">
-                        <span className="inline-flex items-center gap-2 font-medium text-foreground">
+                ))
+              ) : (
+                programas.map((p) => {
+                  const esmaecer = p.ativo ? "" : "opacity-50";
+                  return (
+                    <tr key={p.id} className="linha">
+                      <td className={esmaecer}>
+                        <span className="flex items-center gap-3 font-semibold text-noite">
                           <AirlineLogo slug={p.slug} />
                           {p.nome}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-muted-foreground font-mono text-xs">{p.slug}</td>
-                      <td className="px-4 py-3 text-right">
+                      <td className={`font-mono text-xs text-muted-foreground ${esmaecer}`}>{p.slug}</td>
+                      <td className={`text-right ${esmaecer}`}>
                         {p.cotacao_atual_brl != null ? (
-                          <span className="font-bold text-foreground">
+                          <span className="whitespace-nowrap font-titulo text-base font-extrabold text-noite">
                             R$ {Number(p.cotacao_atual_brl).toFixed(2).replace(".", ",")}
                           </span>
                         ) : (
                           <span className="text-muted-foreground">—</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-muted-foreground text-xs">{formatDate(p.cotacao_vigente_desde)}</td>
-                      <td className="px-4 py-3 text-center">
-                        <button onClick={() => toggleAtivo(p)} className="text-muted-foreground hover:text-foreground transition-colors">
-                          {p.ativo
-                            ? <ToggleRight className="h-5 w-5 text-green-500" />
-                            : <ToggleLeft className="h-5 w-5" />}
+                      <td className={`whitespace-nowrap text-sm text-muted-foreground ${esmaecer}`}>{formatDate(p.cotacao_vigente_desde)}</td>
+                      <td>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={p.ativo}
+                          aria-label={`${p.nome}: ${p.ativo ? "ativo" : "inativo"}`}
+                          title={p.ativo ? "Ativo" : "Inativo"}
+                          onClick={() => toggleAtivo(p)}
+                          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors ${
+                            p.ativo ? "bg-ok" : "bg-[hsl(var(--border))] shadow-afundado"
+                          }`}
+                        >
+                          <span
+                            className={`block h-5 w-5 rounded-full bg-white shadow-[0_2px_4px_oklch(0.277_0.124_298.4/30%)] transition-transform ${
+                              p.ativo ? "translate-x-5" : "translate-x-0"
+                            }`}
+                          />
                         </button>
                       </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center justify-center gap-2">
+                      <td>
+                        <span className="flex items-center gap-2">
                           <button
+                            type="button"
                             onClick={() => setModalCotacao(p)}
-                            className="text-muted-foreground hover:text-foreground transition-colors"
+                            className="botao botao--claro botao--icone"
                             title="Atualizar cotação"
                           >
                             <Pencil className="h-4 w-4" />
                           </button>
-                          {confirmDelete === p.id ? (
-                            <div className="flex items-center gap-1">
-                              <button onClick={() => deletar(p.id)} className="text-red-500 hover:text-red-700 text-xs font-semibold">Confirmar</button>
-                              <button onClick={() => setConfirmDelete(null)} className="text-muted-foreground hover:text-foreground text-xs">Cancelar</button>
-                            </div>
-                          ) : (
-                            <button
-                              onClick={() => setConfirmDelete(p.id)}
-                              className="text-muted-foreground hover:text-red-500 transition-colors"
-                              title="Remover programa"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          )}
-                        </div>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDelete(p.id)}
+                            className="botao botao--claro botao--icone !text-destructive"
+                            title="Remover programa"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </span>
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
+                  );
+                })
+              )}
+            </tbody>
+          </table>
         </div>
-      </main>
-      <Footer />
+      </div>
 
       {modalCotacao && (
         <ModalCotacao
@@ -404,7 +482,14 @@ const Admin = () => {
           slugsExistentes={programas.map((p) => p.slug)}
         />
       )}
-    </div>
+      {programaRemovendo && (
+        <ModalRemover
+          programa={programaRemovendo}
+          onConfirmar={() => deletar(programaRemovendo.id)}
+          onCancelar={() => setConfirmDelete(null)}
+        />
+      )}
+    </>
   );
 };
 

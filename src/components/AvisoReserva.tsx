@@ -14,12 +14,14 @@ export function AvisoReserva({ programa, compacto = false, className }: {
     <p
       role="note"
       className={cn(
-        "flex items-start gap-1.5 text-amber-800 dark:text-amber-300",
-        compacto ? "text-[11px] mt-0.5" : "text-xs mt-2 rounded-md border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-2.5 py-1.5",
+        // compacto: linha discreta dentro de listas; completo: faixa de alerta do padrão vidro (.mt-aviso--alerta)
+        compacto
+          ? "mt-1 flex items-start gap-1.5 text-[11px] font-semibold leading-snug text-alerta"
+          : "mt-aviso mt-aviso--alerta mt-3 !gap-2 !px-3.5 !py-2.5 text-[13px]",
         className,
       )}
     >
-      <AlertTriangle className={cn("shrink-0", compacto ? "h-3 w-3 mt-px" : "h-3.5 w-3.5 mt-px")} aria-hidden="true" />
+      <AlertTriangle className={cn("shrink-0", compacto ? "mt-px h-3 w-3" : "mt-0.5 h-4 w-4")} aria-hidden="true" />
       <span title={compacto ? avisoReserva(programa) ?? undefined : undefined}>{texto}</span>
     </p>
   );

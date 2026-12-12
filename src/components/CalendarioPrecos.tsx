@@ -26,7 +26,7 @@ function precoTexto(d: DiaCalendario): string {
 /** "+ taxas" ao lado do R$ quando a fonte não informa a taxa (o valor não a inclui). */
 function MaisTaxas({ d, className }: { d: DiaCalendario; className?: string }) {
   if (!d.parcial || d.status !== "com_valor") return null;
-  return <span className={cn("text-[10px] font-medium text-muted-foreground whitespace-nowrap", className)}>+ taxas</span>;
+  return <span className={cn("text-[10px] font-semibold text-muted-foreground whitespace-nowrap", className)}>+ taxas</span>;
 }
 
 function descricao(d: DiaCalendario, mostrarRota: boolean): string {
@@ -40,12 +40,9 @@ function descricao(d: DiaCalendario, mostrarRota: boolean): string {
   return partes.join(" · ");
 }
 
+/** Selo verde de posição (1º a 5º) das datas mais baratas. */
 function Posicao({ n }: { n: number }) {
-  return (
-    <span className="inline-flex items-center justify-center rounded px-1 text-[10px] font-bold leading-4 bg-green-600 text-white">
-      {n}º
-    </span>
-  );
+  return <span className="mt-rank">{n}º</span>;
 }
 
 type Grupo = { tipo: "dia"; dia: DiaCalendario } | { tipo: "faixa"; inicio: string; fim: string; status: DiaCalendario["status"]; n: number };
@@ -70,6 +67,7 @@ function agrupar(dias: DiaCalendario[]): Grupo[] {
 /**
  * Todas as datas do período: grade semanal (Dom–Sáb) a partir de 768 px e lista compacta abaixo disso.
  * Só datas com oferta são clicáveis; "sem valor em R$" nunca aparece como zero.
+ * Visual: cartões .mt-dia (--top nas 5 mais baratas, --vazio sem assento), como no protótipo aprovado.
  */
 export function CalendarioPrecos({
   dias, onSelecionar, acao, mostrarRota = false,
@@ -88,12 +86,12 @@ export function CalendarioPrecos({
     <>
       {/* Grade semanal (md+) */}
       <div className="hidden md:block">
-        <div className="grid grid-cols-7 gap-1.5 mb-1.5">
+        <div className="mb-2 grid grid-cols-7 gap-1.5 lg:gap-2">
           {SEMANA.map((s) => (
-            <div key={s} className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground text-center">{s}</div>
+            <div key={s} className="text-center text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">{s}</div>
           ))}
         </div>
-        <div className="grid grid-cols-7 gap-1.5">
+        <div className="grid grid-cols-7 gap-1.5 lg:gap-2">
           {Array.from({ length: vazias }, (_, i) => <div key={`v${i}`} aria-hidden="true" />)}
           {dias.map((d, i) => {
             const [, mes, dia] = d.data.split("-");
@@ -101,15 +99,15 @@ export function CalendarioPrecos({
             // no 1º dia do mês e no 1º do calendário ele fica destacado para marcar a virada.
             const inicioMes = i === 0 || dia === "01";
             const cabecalho = (
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-xs font-semibold text-foreground">
-                  {dia}
-                  <span className={inicioMes ? "ml-1 font-semibold text-foreground" : "ml-1 font-normal text-muted-foreground"}>
+              <span className="flex items-center justify-between gap-1 text-[13px] lg:text-sm">
+                <span className="whitespace-nowrap">
+                  <b className="font-extrabold text-noite">{dia}</b>
+                  <span className={inicioMes ? "ml-1 font-bold text-marca-viva" : "ml-1 text-muted-foreground"}>
                     {MESES[Number(mes) - 1]}
                   </span>
                 </span>
                 {d.posicao != null && <Posicao n={d.posicao} />}
-              </div>
+              </span>
             );
             if (!clicavel(d)) {
               return (
@@ -117,14 +115,12 @@ export function CalendarioPrecos({
                   key={d.data}
                   title={descricao(d, mostrarRota)}
                   className={cn(
-                    "rounded-lg border p-2 min-h-[68px] flex flex-col justify-between",
-                    d.status === "fora_dos_filtros"
-                      ? "border-dashed border-border text-muted-foreground"
-                      : "border-transparent bg-muted/50 text-muted-foreground/80",
+                    "mt-dia mt-dia--vazio min-h-[78px] px-2 lg:min-h-[86px] lg:px-2.5",
+                    d.status === "fora_dos_filtros" && "border border-dashed border-marca/25 shadow-none",
                   )}
                 >
                   {cabecalho}
-                  <span className="text-[10px] leading-tight">{STATUS_TEXTO[d.status as keyof typeof STATUS_TEXTO]}</span>
+                  <span className="mt-auto text-[11px] leading-tight lg:text-xs">{STATUS_TEXTO[d.status as keyof typeof STATUS_TEXTO]}</span>
                 </div>
               );
             }
@@ -135,27 +131,23 @@ export function CalendarioPrecos({
                 onClick={() => onSelecionar(d)}
                 title={descricao(d, mostrarRota)}
                 aria-label={`${descricao(d, mostrarRota)}: ${acao}`}
-                className={cn(
-                  "rounded-lg border p-2 min-h-[68px] flex flex-col justify-between gap-0.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  d.posicao != null
-                    ? "border-green-600/50 bg-green-50 hover:bg-green-100 dark:bg-green-950/30 dark:hover:bg-green-950/50"
-                    : "border-border bg-card hover:bg-muted/50 hover:border-primary/30",
-                )}
+                className={cn("mt-dia min-h-[78px] min-w-0 px-2 lg:min-h-[86px] lg:px-2.5", d.posicao != null && "mt-dia--top")}
               >
                 {cabecalho}
                 {d.status === "com_valor" ? (
                   <span className="flex flex-wrap items-baseline gap-x-1">
-                    <span className="text-xs lg:text-sm font-bold text-green-600 dark:text-green-400 whitespace-nowrap">{precoTexto(d)}</span>
+                    {/* Grade estreita entre 768 e 1279 px: fonte menor e o "≈" pode descer de linha. */}
+                    <span className="mt-valor whitespace-normal text-xs leading-tight lg:text-sm xl:text-[15px]">{precoTexto(d)}</span>
                     <MaisTaxas d={d} />
                   </span>
                 ) : (
-                  <span className="text-[10px] leading-tight text-muted-foreground">
-                    <span className="block font-semibold text-foreground">{d.milhas != null ? formatMilhas(d.milhas) : ""}</span>
+                  <span className="text-[11px] leading-tight text-muted-foreground lg:text-xs">
+                    <b className="block font-bold text-noite">{d.milhas != null ? formatMilhas(d.milhas) : ""}</b>
                     sem valor em R$
                   </span>
                 )}
                 {d.programa && (
-                  <span className="text-[10px] text-muted-foreground truncate">{nomePrograma(d.programa)}</span>
+                  <span className="mt-auto truncate text-[11px] text-muted-foreground lg:text-xs">{nomePrograma(d.programa)}</span>
                 )}
               </button>
             );
@@ -164,14 +156,16 @@ export function CalendarioPrecos({
       </div>
 
       {/* Lista compacta (< md) */}
-      <ul className="md:hidden divide-y divide-border border border-border rounded-xl bg-card overflow-hidden">
+      <ul className="flex flex-col gap-2 md:hidden">
         {agrupar(dias).map((g) => {
           if (g.tipo === "faixa") {
             return (
-              <li key={g.inicio} className="px-3 py-2 text-xs text-muted-foreground bg-muted/30">
-                {g.n === 1 ? formatDataCurta(g.inicio) : `${formatDiaMes(g.inicio)} – ${formatDiaMes(g.fim)}`}
-                {" · "}{STATUS_TEXTO[g.status as keyof typeof STATUS_TEXTO]}
-                {g.n > 1 && <span className="opacity-70"> ({g.n} dias)</span>}
+              <li key={g.inicio} className="mt-dia mt-dia--vazio min-h-0 px-3 py-2 text-xs">
+                <span>
+                  {g.n === 1 ? formatDataCurta(g.inicio) : `${formatDiaMes(g.inicio)} – ${formatDiaMes(g.fim)}`}
+                  {" · "}{STATUS_TEXTO[g.status as keyof typeof STATUS_TEXTO]}
+                  {g.n > 1 && <span className="opacity-70"> ({g.n} dias)</span>}
+                </span>
               </li>
             );
           }
@@ -183,16 +177,16 @@ export function CalendarioPrecos({
                 onClick={() => onSelecionar(d)}
                 aria-label={`${descricao(d, mostrarRota)}: ${acao}`}
                 className={cn(
-                  "w-full flex items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:bg-muted/60",
-                  d.posicao != null && "bg-green-50 dark:bg-green-950/30",
+                  "mt-dia min-h-0 w-full flex-row items-center gap-3 px-3 py-2.5",
+                  d.posicao != null && "mt-dia--top",
                 )}
               >
-                <span className="flex-1 min-w-0">
-                  <span className="flex items-center gap-1.5">
-                    <span className="text-sm font-medium text-foreground whitespace-nowrap">{formatDataCurta(d.data)}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-2">
+                    <span className="whitespace-nowrap text-sm font-extrabold text-noite">{formatDataCurta(d.data)}</span>
                     {d.posicao != null && <Posicao n={d.posicao} />}
                   </span>
-                  <span className="block text-xs text-muted-foreground truncate">
+                  <span className="block truncate text-xs text-muted-foreground">
                     {[
                       d.programa ? nomePrograma(d.programa) : null,
                       d.milhas != null ? formatMilhas(d.milhas) : null,
@@ -201,13 +195,13 @@ export function CalendarioPrecos({
                   </span>
                 </span>
                 <span className={cn(
-                  "shrink-0 text-right whitespace-nowrap",
-                  d.status === "com_valor" ? "text-sm font-bold text-green-600 dark:text-green-400" : "text-[11px] text-muted-foreground",
+                  "shrink-0 whitespace-nowrap text-right",
+                  d.status === "com_valor" ? "mt-valor text-sm" : "text-[11px] text-muted-foreground",
                 )}>
                   {d.status === "com_valor" ? precoTexto(d) : "sem valor em R$"}
                   <MaisTaxas d={d} className="block text-right" />
                 </span>
-                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
+                <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               </button>
             </li>
           );
@@ -215,12 +209,12 @@ export function CalendarioPrecos({
       </ul>
 
       {/* Legenda */}
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-        <span className="inline-flex items-center gap-1.5"><Posicao n={1} /> as 5 datas mais baratas</span>
-        <span><strong className="font-semibold">sem valor em R$</strong>: programa sem cotação do milheiro</span>
-        <span><strong className="font-semibold">≈</strong>: taxa convertida pelo câmbio turismo</span>
+      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs text-muted-foreground">
+        <span className="inline-flex items-center gap-2"><Posicao n={1} /> as 5 datas mais baratas</span>
+        <span><strong className="font-semibold text-foreground">sem valor em R$</strong>: programa sem cotação do milheiro</span>
+        <span><strong className="font-semibold text-foreground">≈</strong>: taxa convertida pelo câmbio turismo</span>
         {dias.some((d) => d.parcial) && (
-          <span><strong className="font-semibold">+ taxas</strong>: a fonte não informa a taxa (ex.: Livelo); o valor não a inclui e fica atrás dos completos</span>
+          <span><strong className="font-semibold text-foreground">+ taxas</strong>: a fonte não informa a taxa (ex.: Livelo); o valor não a inclui e fica atrás dos completos</span>
         )}
       </div>
     </>
