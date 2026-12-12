@@ -37,6 +37,7 @@ const MOEDAS = [
 
 /** Câmbio turismo real (mesma fonte da barra anterior: /api/cotacoes). */
 function Cambio({ className = "" }: { className?: string }) {
+  // Ao revalidar, os valores anteriores continuam visíveis; o indicador só aparece sem valor nenhum.
   const { cotacoes, loading } = useCotacoes();
   return (
     <div className={`mt-cambio ${className}`} aria-label="Câmbio turismo">
@@ -46,8 +47,8 @@ function Cambio({ className = "" }: { className?: string }) {
         return (
           <span key={code}>
             <b>{symbol}</b>{" "}
-            {loading || val == null ? (
-              <i className="inline-block h-3 w-10 rounded bg-white/20 align-middle animate-pulse" aria-label="carregando" />
+            {val == null ? (
+              <i className="inline-block h-3 w-10 rounded bg-white/20 align-middle animate-pulse" aria-label={loading ? "carregando" : "indisponível"} />
             ) : (
               <>R$&nbsp;{val.toFixed(2).replace(".", ",")}</>
             )}
