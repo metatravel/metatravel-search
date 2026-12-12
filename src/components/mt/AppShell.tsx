@@ -142,7 +142,8 @@ export function AppShell({ children }: { children: ReactNode }) {
             <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-laranja shadow-[0_0_0_4px_rgb(255_255_255/0.18)]" aria-hidden="true" />
             <span className="truncate">{LEMAS[pathname] ?? "MetaTravel"}</span>
           </p>
-          <Cambio className="ml-auto hidden md:flex" />
+          {/* key = rota: remonta a cada navegação, como a barra antiga, para o useCotacoes revalidar o cache (15 min). */}
+          <Cambio key={pathname} className="ml-auto hidden md:flex" />
           <div className="ml-auto flex shrink-0 items-center gap-2 md:ml-0">
             {user ? (
               <button type="button" className="mt-pill mt-pill--vidro" onClick={sair}>
@@ -162,7 +163,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         </header>
         <div className="mt-3 md:hidden">
           <div className="rounded-2xl bg-grad-painel text-white">
-            <Cambio />
+            <Cambio key={pathname} />
           </div>
         </div>
 
