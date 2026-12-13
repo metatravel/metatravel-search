@@ -293,7 +293,9 @@ export async function resultadoSalvo(buscaId: number): Promise<ResultadoSalvo> {
   const authHeaders = await getAuthHeaders();
   const res = await fetch(`${API_BASE}/buscas/${buscaId}/resultado`, { headers: authHeaders });
   if (!res.ok) throw new Error(await lerErro(res));
-  return res.json();
+  const dados: ResultadoSalvo = await res.json();
+  // Mesma normalização da busca ao vivo (decimais chegam como texto no JSON).
+  return { ...dados, resposta: { ...dados.resposta, ofertas: (dados.resposta.ofertas ?? []).map(normalizarOferta) } };
 }
 
 export async function adminListarProgramas(): Promise<ProgramaAdmin[]> {

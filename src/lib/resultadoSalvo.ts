@@ -26,7 +26,10 @@ function diasEntre(inicio: string, fim: string): number {
  * Converte a resposta salva (data_ida..data_fim) de volta para "data central ± intervalo",
  * o formato do formulário. Escolhe o menor intervalo disponível que cubra a janela salva e
  * mantém o mesmo último dia, para o botão "Atualizar" consultar o mesmo período.
- * (Se o início tinha sido cortado em "hoje", a busca corta de novo do mesmo jeito.)
+ * A janela salva sempre veio de intervaloDatas (centro ± opção), então só difere de 2×opção
+ * quando o início foi cortado em "hoje". Nesse caso o centro recalculado cai antes do início
+ * salvo, e a nova busca corta de novo em "hoje" (que é ≥ o início salvo): nunca consulta dias
+ * fora da janela original.
  */
 export function camposDoSalvo(r: BuscaResponse, opcoesRange: readonly number[]): CamposSalvos {
   const base = {
