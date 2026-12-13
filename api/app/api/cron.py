@@ -1,21 +1,22 @@
 """
-Endpoint de cron: PTAX diária e semente de cotação para programas sem nenhuma.
+Endpoint de cron: PTAX diária, semente de cotação para programas sem nenhuma e
+limpeza dos resultados de busca guardados há mais de RETENCAO_RESULTADOS_DIAS.
 Chamado pelo Vercel Cron às 12:00 UTC (09:00 BRT).
 """
 import hmac
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, status
-from sqlalchemy import exists, select
+from sqlalchemy import delete, exists, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.data.cotacoes_referencia import COTACOES_REFERENCIA
 from app.database import get_session
-from app.models.milhas import CotacaoMilheiro, ProgramaMilhas
+from app.models.milhas import RETENCAO_RESULTADOS_DIAS, BuscaResultado, CotacaoMilheiro, ProgramaMilhas
 from app.services.cache import cache_set
 
 router = APIRouter()
@@ -61,6 +62,21 @@ async def _fetch_ptax(moeda: str, data: date) -> tuple[str, Decimal | None]:
     except Exception as exc:
         print(f"[cron] PTAX {moeda} falhou: {exc}")
         return moeda, None
+
+
+async def limpar_resultados_antigos(session: AsyncSession) -> int | None:
+    """Apaga resultados guardados há mais de RETENCAO_RESULTADOS_DIAS. None se falhar (não derruba o cron)."""
+    limite = datetime.now(timezone.utc) - timedelta(days=RETENCAO_RESULTADOS_DIAS)
+    try:
+        res = await session.execute(delete(BuscaResultado).where(BuscaResultado.criado_em < limite))
+        await session.commit()
+        removidos = res.rowcount or 0
+        print(f"[cron] buscas_resultado: removidos={removidos} (antes de {limite:%Y-%m-%d})")
+        return removidos
+    except Exception as exc:
+        await session.rollback()
+        print(f"[cron] limpeza de buscas_resultado falhou: {exc}")
+        return None
 
 
 # Vercel Cron chama com GET (Authorization: Bearer $CRON_SECRET); POST mantido p/ chamada manual.
@@ -117,9 +133,14 @@ async def atualizar_cotacoes(
         else:
             detalhes.append({"ptax": moeda, "valor_brl": float(valor), "status": "falha_redis"})
 
+    # 3. Limpa resultados de busca guardados há mais de RETENCAO_RESULTADOS_DIAS.
+    #    O histórico (buscas_log) continua; só o resultado completo sai.
+    resultados_removidos = await limpar_resultados_antigos(session)
+
     return {
         "atualizadas": atualizadas,
         "ptax_atualizadas": ptax_atualizadas,
+        "resultados_removidos": resultados_removidos,
         "falhas": len(MOEDAS_PTAX) - ptax_atualizadas,
         "detalhes": detalhes,
     }

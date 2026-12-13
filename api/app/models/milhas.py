@@ -10,6 +10,7 @@ from typing import Optional
 from uuid import UUID
 
 from sqlalchemy import BigInteger, Boolean, Date, ForeignKey, Integer, MetaData, Numeric, Text, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 SCHEMA = "metatravel"
@@ -60,3 +61,25 @@ class BuscaLog(Base):
     cabine: Mapped[str] = mapped_column(Text)
     total_ofertas: Mapped[int] = mapped_column(Integer, server_default="0")
     criado_em: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+# Quantos dias o resultado completo de uma busca fica guardado (limpeza no cron diário).
+RETENCAO_RESULTADOS_DIAS = 30
+
+
+class BuscaResultado(Base):
+    """Resposta completa de uma chamada de /api/busca, ligada à linha de buscas_log (1:1).
+
+    Serve para reabrir o resultado em "Minhas Buscas" sem gastar cota da fonte.
+    Guardado por RETENCAO_RESULTADOS_DIAS; a disponibilidade pode ter mudado desde então.
+    """
+
+    __tablename__ = "buscas_resultado"
+
+    busca_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey(f"{SCHEMA}.buscas_log.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[Optional[UUID]] = mapped_column(nullable=True)
+    resposta: Mapped[dict] = mapped_column(JSONB)
+    criado_em: Mapped[datetime] = mapped_column(server_default=func.now())
+

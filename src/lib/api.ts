@@ -263,6 +263,8 @@ export interface BuscaLogItem {
   cabine: string;
   total_ofertas: number;
   criado_em: string;
+  /** Há resultado guardado (30 dias) para reabrir sem consultar a fonte. */
+  tem_resultado?: boolean;
 }
 
 export interface BuscasResponse {
@@ -276,6 +278,20 @@ export async function minhasBuscas(pagina = 1, porPagina = 30): Promise<BuscasRe
   const authHeaders = await getAuthHeaders();
   const params = new URLSearchParams({ pagina: String(pagina), por_pagina: String(porPagina) });
   const res = await fetch(`${API_BASE}/buscas/minhas?${params}`, { headers: authHeaders });
+  if (!res.ok) throw new Error(await lerErro(res));
+  return res.json();
+}
+
+export interface ResultadoSalvo {
+  busca_id: number;
+  salvo_em: string;
+  resposta: BuscaResponse;
+}
+
+/** Resultado guardado de uma busca do próprio usuário (não gasta cota da fonte). */
+export async function resultadoSalvo(buscaId: number): Promise<ResultadoSalvo> {
+  const authHeaders = await getAuthHeaders();
+  const res = await fetch(`${API_BASE}/buscas/${buscaId}/resultado`, { headers: authHeaders });
   if (!res.ok) throw new Error(await lerErro(res));
   return res.json();
 }

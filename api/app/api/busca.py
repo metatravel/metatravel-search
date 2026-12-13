@@ -8,19 +8,26 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import require_cotador
 from app.database import AsyncSessionLocal, get_session
-from app.models.milhas import BuscaLog
+from app.models.milhas import BuscaLog, BuscaResultado
 from app.schemas.busca import BuscaRequest, BuscaResponse
 from app.services.orquestrador import buscar_passagens
 
 router = APIRouter()
 
+# Log + resultado (pode ter alguns MB): mais folga que só o log, sem passar do limite da função.
+LOG_TIMEOUT_S = 8
+
 
 async def _gravar_log(
     req: BuscaRequest,
     user_id: Optional[UUID],
-    total: int,
+    resposta: BuscaResponse,
 ) -> None:
-    """Grava busca_log em sessão própria — não depende da sessão da request."""
+    """Grava buscas_log e, em seguida, o resultado completo (buscas_resultado).
+
+    Sessão própria — não depende da sessão da request. O log é confirmado primeiro:
+    se o resultado (que pode ter alguns MB) falhar, a linha do histórico continua.
+    """
     async with AsyncSessionLocal() as session:
         log = BuscaLog(
             user_id=user_id,
@@ -29,13 +36,25 @@ async def _gravar_log(
             data_ida=req.data_ida,
             data_volta=req.data_volta,
             cabine=req.cabine.value,
-            total_ofertas=total,
+            total_ofertas=len(resposta.ofertas),
         )
         session.add(log)
         try:
             await session.commit()
         except Exception as exc:
             print(f"[busca_log] erro ao gravar: {exc}")
+            return
+        try:
+            session.add(
+                BuscaResultado(
+                    busca_id=log.id,
+                    user_id=user_id,
+                    resposta=resposta.model_dump(mode="json"),
+                )
+            )
+            await session.commit()
+        except Exception as exc:
+            print(f"[busca_resultado] erro ao gravar: {exc}")
 
 
 @router.post("/api/busca", response_model=BuscaResponse)
@@ -51,13 +70,7 @@ async def busca(
             detail="Nenhuma fonte de disponibilidade configurada. Avise o administrador.",
         )
 
-    # Grava o log antes de responder: em serverless uma task solta pode nunca rodar.
-    # Falha no log não derruba a busca.
-    if not resultado.cache_hit:
-        with suppress(Exception):
-            await asyncio.wait_for(_gravar_log(req, user_id, len(resultado.ofertas)), timeout=5)
-
-    return BuscaResponse(
+    resposta = BuscaResponse(
         origem=req.origem,
         destino=req.destino,
         data_ida=req.data_ida,
@@ -72,3 +85,11 @@ async def busca(
         fontes_truncadas=resultado.fontes_truncadas,
         ofertas=resultado.ofertas,
     )
+
+    # Grava o log (e o resultado) antes de responder: em serverless uma task solta pode
+    # nunca rodar. Falha na gravação não derruba a busca.
+    if not resultado.cache_hit:
+        with suppress(Exception):
+            await asyncio.wait_for(_gravar_log(req, user_id, resposta), timeout=LOG_TIMEOUT_S)
+
+    return resposta

@@ -3,14 +3,15 @@ from decimal import Decimal
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import get_current_user
 from app.database import get_session
-from app.models.milhas import BuscaLog
+from app.models.milhas import RETENCAO_RESULTADOS_DIAS, BuscaLog, BuscaResultado
+from app.schemas.busca import BuscaResponse
 
 router = APIRouter()
 
@@ -24,6 +25,8 @@ class BuscaLogOut(BaseModel):
     cabine: str
     total_ofertas: int
     criado_em: datetime
+    # Há resultado guardado (até RETENCAO_RESULTADOS_DIAS) para reabrir sem gastar cota.
+    tem_resultado: bool = False
 
 
 class BuscasResponse(BaseModel):
@@ -46,13 +49,14 @@ async def minhas_buscas(
     total = (await session.execute(total_stmt)).scalar_one()
 
     stmt = (
-        select(BuscaLog)
+        select(BuscaLog, BuscaResultado.busca_id.is_not(None).label("tem_resultado"))
+        .outerjoin(BuscaResultado, BuscaResultado.busca_id == BuscaLog.id)
         .where(BuscaLog.user_id == user_id)
         .order_by(BuscaLog.criado_em.desc())
         .offset(offset)
         .limit(por_pagina)
     )
-    items = (await session.execute(stmt)).scalars().all()
+    linhas = (await session.execute(stmt)).all()
 
     return BuscasResponse(
         total=total,
@@ -68,7 +72,38 @@ async def minhas_buscas(
                 cabine=b.cabine,
                 total_ofertas=b.total_ofertas,
                 criado_em=b.criado_em,
+                tem_resultado=bool(tem),
             )
-            for b in items
+            for b, tem in linhas
         ],
+    )
+
+
+class ResultadoSalvoOut(BaseModel):
+    busca_id: int
+    salvo_em: datetime
+    resposta: BuscaResponse
+
+
+@router.get("/api/buscas/{busca_id}/resultado", response_model=ResultadoSalvoOut)
+async def resultado_salvo(
+    busca_id: int,
+    user_id: UUID = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ResultadoSalvoOut:
+    """Resultado guardado de uma busca do próprio usuário (sem consultar a fonte)."""
+    stmt = select(BuscaResultado).where(
+        BuscaResultado.busca_id == busca_id,
+        BuscaResultado.user_id == user_id,  # só o dono; de outro usuário responde 404, como inexistente
+    )
+    salvo = (await session.execute(stmt)).scalars().first()
+    if salvo is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Resultado não encontrado. Ele fica guardado por {RETENCAO_RESULTADOS_DIAS} dias; refaça a busca.",
+        )
+    return ResultadoSalvoOut(
+        busca_id=salvo.busca_id,
+        salvo_em=salvo.criado_em,
+        resposta=BuscaResponse.model_validate(salvo.resposta),
     )

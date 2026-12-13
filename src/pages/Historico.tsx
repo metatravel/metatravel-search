@@ -5,7 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { mensagemErro, minhasBuscas, type BuscaLogItem as BuscaLog } from "@/lib/api";
 import { toast } from "sonner";
 import { formatDataBR } from "@/lib/datas";
-import { RefreshCw, History, Search } from "lucide-react";
+import { RefreshCw, History, Search, FileClock } from "lucide-react";
 import { Estado, PageHeading } from "@/components/mt/pecas";
 
 const cabineLabel: Record<string, string> = {
@@ -46,7 +46,11 @@ const Historico = () => {
 
   return (
     <>
-      <PageHeading eyebrow="Histórico" titulo="Minhas Buscas" />
+      <PageHeading
+        eyebrow="Histórico"
+        titulo="Minhas Buscas"
+        descricao="O resultado de cada busca fica guardado por 30 dias: abra em “Ver resultado” sem gastar consulta, ou use “Refazer” para dados atuais."
+      />
 
       {loading ? (
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-3" aria-busy="true">
@@ -93,9 +97,21 @@ const Historico = () => {
                   Buscado em {new Date(b.criado_em).toLocaleDateString("pt-BR")}
                 </p>
               </div>
-              <Button variant="outline" size="sm" className="shrink-0" onClick={() => refazer(b)}>
-                <RefreshCw className="h-4 w-4" /> Refazer
-              </Button>
+              <div className="flex shrink-0 flex-col gap-2 sm:flex-row">
+                {b.tem_resultado && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => navigate(`/busca?salvo=${b.id}`)}
+                    title="Abre o resultado guardado, sem consultar a fonte"
+                  >
+                    <FileClock className="h-4 w-4" /> Ver resultado
+                  </Button>
+                )}
+                <Button variant="outline" size="sm" onClick={() => refazer(b)}>
+                  <RefreshCw className="h-4 w-4" /> Refazer
+                </Button>
+              </div>
             </li>
           ))}
         </ul>

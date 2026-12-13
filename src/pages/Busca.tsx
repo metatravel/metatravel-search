@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowLeftRight, ArrowRight, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
-  ChevronUp, Clock, ExternalLink, Info, Plane, RotateCw, Search, SearchX, SlidersHorizontal, Table2, TriangleAlert, X,
+  ChevronUp, Clock, ExternalLink, FileClock, Info, Plane, RotateCw, Search, SearchX, SlidersHorizontal, Table2, TriangleAlert, X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,7 +13,8 @@ import MelhorPreco, { LegendaParadas } from "@/components/MelhorPreco";
 import TotalBrl from "@/components/TotalBrl";
 import { Estado, PageHeading } from "@/components/mt/pecas";
 import type { BuscaResponse, Trip } from "@/lib/api";
-import { buscarPassagens, emFila, fetchTrips, mensagemErro } from "@/lib/api";
+import { buscarPassagens, emFila, fetchTrips, mensagemErro, resultadoSalvo } from "@/lib/api";
+import { camposDoSalvo, quandoFoiSalvo } from "@/lib/resultadoSalvo";
 import { toast } from "sonner";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { veioDoExplorar } from "@/lib/explorar";
@@ -700,6 +701,8 @@ const Busca = () => {
   // Impede busca sobreposta (Enter no campo de data, "Recentes") enquanto outra roda.
   const buscandoRef = useRef(false);
   const [error, setError] = useState<string | null>(null);
+  // Resultado aberto de "Minhas Buscas" (guardado, não consultado agora): data em que foi salvo.
+  const [salvoEm, setSalvoEm] = useState<string | null>(null);
 
   // Filters
   const [filterProgramas, setFilterProgramas] = useState<string[]>([]);
@@ -830,6 +833,7 @@ const Busca = () => {
     setLoading(true);
     setError(null);
     setResultado(null);
+    setSalvoEm(null);
     setPage(1);
     setFilterProgramas([]);
     setFilterMaxPontos(0);
@@ -944,6 +948,40 @@ const Busca = () => {
   const estadoNav = deExplorar ? location.state : undefined;
   useEffect(() => {
     if (paramsAplicadosRef.current) return;
+    // "Ver resultado" de Minhas Buscas: abre o resultado guardado, sem consultar a fonte.
+    const salvoParam = searchParams.get("salvo");
+    if (salvoParam) {
+      paramsAplicadosRef.current = true;
+      setSearchParams({}, { replace: true, state: estadoNav });
+      const id = Number(salvoParam);
+      if (!Number.isInteger(id) || id <= 0) {
+        toast.error("Não foi possível abrir o resultado salvo.");
+        return;
+      }
+      buscandoRef.current = true;
+      setLoading(true);
+      setError(null);
+      setResultado(null);
+      resultadoSalvo(id)
+        .then(({ resposta, salvo_em }) => {
+          const c = camposDoSalvo(resposta, RANGE_OPTIONS);
+          setOrigens(c.origens);
+          setDestinos(c.destinos);
+          setCabines(c.cabines);
+          setDataIda(c.dataIda);
+          setDataVolta(c.dataVolta);
+          setRange(c.range);
+          setPage(1);
+          setResultado(resposta);
+          setSalvoEm(salvo_em);
+        })
+        .catch((err: unknown) => setError(mensagemErro(err, "Não foi possível abrir o resultado salvo.")))
+        .finally(() => {
+          buscandoRef.current = false;
+          setLoading(false);
+        });
+      return;
+    }
     const origem = (searchParams.get("origem") || "").toUpperCase();
     const destino = (searchParams.get("destino") || "").toUpperCase();
     const dataIdaParam = searchParams.get("dataIda") || "";
@@ -1224,7 +1262,7 @@ const Busca = () => {
           icone={<TriangleAlert />}
           titulo={erroPartes.titulo}
           role="alert"
-          acoes={<Button onClick={() => handleBuscar()}><RotateCw aria-hidden="true" /> Tentar novamente</Button>}
+          acoes={<Button onClick={() => handleBuscar()} disabled={!canSearch}><RotateCw aria-hidden="true" /> Tentar novamente</Button>}
         >
           {erroPartes.resto && <p>{erroPartes.resto}</p>}
         </Estado>
@@ -1233,6 +1271,18 @@ const Busca = () => {
       {/* Results */}
       {resultado && !loading && (
         <>
+          {salvoEm && (
+            <div className="mt-aviso mt-aviso--alerta flex-wrap items-center" role="status">
+              <FileClock className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
+              <p className="min-w-0 flex-1">
+                <strong>Resultado salvo em {quandoFoiSalvo(salvoEm)}</strong> ({formatRelativeTime(salvoEm).toLowerCase()}), aberto sem
+                consultar a fonte. A disponibilidade em milhas muda rápido: atualize antes de cotar para o cliente.
+              </p>
+              <Button size="sm" onClick={() => handleBuscar()} disabled={!canSearch}>
+                <RotateCw aria-hidden="true" /> Atualizar agora
+              </Button>
+            </div>
+          )}
           {/* Filter bar */}
           <div className="relative z-10 flex flex-wrap items-center gap-3">
             <div role="group" aria-label="Visualização do resultado" className="mt-seg">
