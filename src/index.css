@@ -148,6 +148,7 @@
     position: fixed; inset: var(--gap) auto var(--gap) var(--gap); width: var(--side-w); z-index: 40;
     display: none; flex-direction: column; padding: 14px; border-radius: 28px;
     background: var(--vidro); backdrop-filter: blur(20px) saturate(1.5); box-shadow: var(--relevo-alto);
+    overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: thin; /* telas baixas ou zoom alto: o menu rola em vez de cortar */
   }
   .mt-brand {
     display: grid; place-items: center; min-height: 68px; padding: 8px 14px; border-radius: 22px;
