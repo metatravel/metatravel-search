@@ -77,6 +77,8 @@ def test_grava_fonte_informada_sem_espacos(sessao_e_cliente):
     r = client.post("/api/admin/programas/1/cotacao", json={"valor_brl": "16.50", "fonte": "  Balcão de Milhas  "}, headers=_cabecalho())
     assert r.status_code == 201
     assert r.json()["fonte"] == "Balcão de Milhas"
+    # A tela calcula "há N dias" no fuso do navegador: a data precisa sair com fuso explícito.
+    assert r.json()["vigente_desde"].endswith(("Z", "+00:00"))
     assert sessao.adicionados[0].fonte == "Balcão de Milhas"
 
 

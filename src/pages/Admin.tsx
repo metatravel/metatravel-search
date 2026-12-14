@@ -80,7 +80,7 @@ function CelulaAtualizacao({ iso, fonte }: { iso: string | null; fonte?: string 
           <span className="whitespace-nowrap text-xs text-muted-foreground">{idade.texto}</span>
         )}
       </div>
-      <p className="mt-0.5 truncate text-xs text-muted-foreground" title={rotuloFonte(fonte)}>{rotuloFonte(fonte)}</p>
+      <p className="mt-0.5 break-words text-xs text-muted-foreground">{rotuloFonte(fonte)}</p>
     </div>
   );
 }
@@ -122,6 +122,7 @@ function ModalCotacao({
   }, [programa.id]);
 
   const salvar = async () => {
+    if (loading) return; // Enter repetido não pode registrar a mesma cotação duas vezes
     const v = parseFloat(valor.replace(",", "."));
     if (isNaN(v) || v <= 0) { toast.error("Valor inválido"); return; }
     setLoading(true);
@@ -197,7 +198,7 @@ function ModalCotacao({
                 >
                   <span className="whitespace-nowrap font-mono font-semibold text-noite">R$ {Number(c.valor_brl).toFixed(2).replace(".", ",")}</span>
                   <span className="text-center text-muted-foreground">{formatDate(c.vigente_desde)}</span>
-                  <span className="truncate text-right text-muted-foreground" title={rotuloFonte(c.fonte)}>{rotuloFonte(c.fonte)}</span>
+                  <span className="break-words text-right text-muted-foreground">{rotuloFonte(c.fonte)}</span>
                 </li>
               ))}
             </ul>
