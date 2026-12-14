@@ -31,7 +31,10 @@ CALIBRADO_EM = "2026-12-14"
 FONTE_ESTIMATIVA = "estimativa_azul_pelo_mundo"
 PROGRAMA_AZUL = "azul"
 
-# Programas cuja vaga em UA/CM indica tarifa saver de parceiro (Star Alliance).
+# Programas cuja vaga em UA/CM indica tarifa saver de parceiro: Aeroplan e LifeMiles só
+# vendem voo de parceiro Star Alliance com vaga saver. O seats.aero informa as cias por
+# cabine e dia (campo agregado, não por voo); a calibração usou exatamente esse sinal.
+# O programa United fica de fora: nele a UA tem preço dinâmico, sem relação com saver.
 PROGRAMAS_SINAL = frozenset({"aeroplan", "lifemiles"})
 
 PONTOS_UNITED_EUA = 99_000
@@ -104,10 +107,15 @@ def estimar_ofertas_azul(ofertas: Iterable[Oferta]) -> list[Oferta]:
         chave = (o.sentido, o.data_ida, o.origem, o.destino)
         atual = melhores.get(chave)
         if atual is not None:
-            if o.atualizado_em > atual.atualizado_em:
-                atual.atualizado_em = o.atualizado_em
+            mesma = (atual.milhas, atual.paradas, atual.cia_aerea) == (pontos, paradas, cia)
+            if mesma:
+                # Outro sinal da mesma estimativa: vale a visita mais recente.
+                if o.atualizado_em > atual.atualizado_em:
+                    atual.atualizado_em = o.atualizado_em
+                continue
             if (atual.milhas, atual.paradas) <= (pontos, paradas):
                 continue
+        # A data é a do sinal que sustenta esta estimativa, não a de outra cia.
         melhores[chave] = Oferta(
             origem=o.origem,
             destino=o.destino,
@@ -127,7 +135,7 @@ def estimar_ofertas_azul(ofertas: Iterable[Oferta]) -> list[Oferta]:
             cias_operadoras=[cia],
             estimada=True,
             internacional=True,
-            atualizado_em=max(o.atualizado_em, atual.atualizado_em) if atual is not None else o.atualizado_em,
+            atualizado_em=o.atualizado_em,
         )
     return list(melhores.values())
 

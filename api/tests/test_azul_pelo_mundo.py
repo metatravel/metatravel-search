@@ -102,16 +102,40 @@ def test_sem_estimativa(oferta):
     assert estimar_ofertas_azul([oferta]) == []
 
 
-def test_uma_estimativa_por_dia_e_rota_com_a_visita_mais_recente():
-    antes = datetime(2026, 12, 10, tzinfo=timezone.utc)
-    depois = antes + timedelta(days=2)
+ANTES = datetime(2026, 12, 10, tzinfo=timezone.utc)
+DEPOIS = ANTES + timedelta(days=2)
+
+
+def test_uma_estimativa_por_dia_e_rota_a_menor():
     ests = estimar_ofertas_azul([
-        _sinal(programa="aeroplan", destino="ORD", cias=("UA",), paradas=0, visto=antes),
-        _sinal(programa="lifemiles", destino="ORD", cias=("CM",), paradas=1, visto=depois),
+        _sinal(programa="aeroplan", destino="ORD", cias=("UA",), paradas=0, visto=ANTES),
+        _sinal(programa="lifemiles", destino="ORD", cias=("CM",), paradas=1, visto=DEPOIS),
     ])
     assert len(ests) == 1
-    assert (ests[0].milhas, ests[0].cia_aerea) == (91_000, "CM")
-    assert ests[0].atualizado_em == depois
+    assert (ests[0].milhas, ests[0].cia_aerea, ests[0].atualizado_em) == (91_000, "CM", DEPOIS)
+
+
+def test_data_vem_do_sinal_da_estimativa_escolhida():
+    # Sinal United mais recente não pode "rejuvenescer" a estimativa Copa (mais barata).
+    (est,) = estimar_ofertas_azul([
+        _sinal(programa="aeroplan", destino="IAD", cias=("CM",), paradas=1, visto=ANTES),
+        _sinal(programa="lifemiles", destino="IAD", cias=("UA",), paradas=1, visto=DEPOIS),
+    ])
+    assert (est.cia_aerea, est.atualizado_em) == ("CM", ANTES)
+    # Ordem inversa: a mesma resposta.
+    (est,) = estimar_ofertas_azul([
+        _sinal(programa="lifemiles", destino="IAD", cias=("UA",), paradas=1, visto=DEPOIS),
+        _sinal(programa="aeroplan", destino="IAD", cias=("CM",), paradas=1, visto=ANTES),
+    ])
+    assert (est.cia_aerea, est.atualizado_em) == ("CM", ANTES)
+
+
+def test_sinais_da_mesma_estimativa_ficam_com_a_visita_mais_recente():
+    (est,) = estimar_ofertas_azul([
+        _sinal(programa="aeroplan", destino="PTY", cias=("CM",), visto=ANTES),
+        _sinal(programa="lifemiles", destino="PTY", cias=("AV", "CM"), visto=DEPOIS),
+    ])
+    assert (est.milhas, est.atualizado_em) == (78_500, DEPOIS)
 
 
 def test_estimativa_nao_gera_estimativa():

@@ -163,6 +163,23 @@ def test_resultado_salvo_devolve_a_resposta_guardada(limpar_overrides):
     assert corpo["resposta"]["origem"] == "GRU" and corpo["resposta"]["data_fim"] == "2099-03-18"
 
 
+def test_resultado_salvo_antigo_ganha_a_marca_de_rota_internacional(limpar_overrides):
+    def _o(destino):
+        return {"origem": "GRU", "destino": destino, "data_ida": "2099-03-12", "cia_aerea": "smiles",
+                "cabine": "economica", "programa": "smiles", "milhas": 40000, "fonte": "seats_aero"}
+
+    resposta = _resposta().model_dump(mode="json")
+    resposta["ofertas"] = [_o("MIA"), _o("VCP")]  # gravadas antes do campo `internacional` existir
+    salvo = BuscaResultado(
+        busca_id=42, user_id=uuid.UUID(DONO), resposta=resposta,
+        criado_em=datetime(2026, 12, 13, 14, 30, tzinfo=timezone.utc),
+    )
+    c = _cliente(lambda stmt: _Linhas(salvo))
+    r = c.get("/api/buscas/42/resultado", headers={"Authorization": f"Bearer {_token(DONO)}"})
+    assert r.status_code == 200
+    assert [o["internacional"] for o in r.json()["resposta"]["ofertas"]] == [True, False]
+
+
 def test_minhas_buscas_informa_se_tem_resultado(limpar_overrides):
     log = BuscaLog(id=7, origem="GRU", destino="MIA", data_ida=date(2099, 3, 15), cabine="economica",
                    total_ofertas=9, criado_em=datetime(2026, 12, 13, tzinfo=timezone.utc))

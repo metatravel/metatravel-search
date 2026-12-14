@@ -12,6 +12,7 @@ from app.auth import get_current_user
 from app.database import get_session
 from app.models.milhas import RETENCAO_RESULTADOS_DIAS, BuscaLog, BuscaResultado
 from app.schemas.busca import BuscaResponse
+from app.services.azul_pelo_mundo import marcar_internacional
 
 router = APIRouter()
 
@@ -102,8 +103,8 @@ async def resultado_salvo(
             status_code=404,
             detail=f"Resultado não encontrado. Ele fica guardado por {RETENCAO_RESULTADOS_DIAS} dias; refaça a busca.",
         )
-    return ResultadoSalvoOut(
-        busca_id=salvo.busca_id,
-        salvo_em=salvo.criado_em,
-        resposta=BuscaResponse.model_validate(salvo.resposta),
-    )
+    resposta = BuscaResponse.model_validate(salvo.resposta)
+    # Resultado guardado antes do campo `internacional` (dez/2026) também mostra o
+    # link do Azul Pelo Mundo no detalhe.
+    marcar_internacional(resposta.ofertas)
+    return ResultadoSalvoOut(busca_id=salvo.busca_id, salvo_em=salvo.criado_em, resposta=resposta)
