@@ -9,6 +9,7 @@ import ProgramasSelect, { type OpcaoPrograma } from "@/components/ProgramasSelec
 import AirlineLogo from "@/components/AirlineLogo";
 import CalendarioPrecos from "@/components/CalendarioPrecos";
 import TotalBrl from "@/components/TotalBrl";
+import AvisoEstimativa from "@/components/AvisoEstimativa";
 import {
   ErroApi, explorar, mensagemErro, programasAtivos, regioes as carregarRegioes,
   type DestinoResumo, type ExplorarRequest, type ExplorarResponse, type Oferta, type Regiao,
@@ -901,6 +902,7 @@ const Explorar = () => {
                   </span>
                   <span>Expanda um destino para ver o melhor valor de cada data.</span>
                 </p>
+                <AvisoEstimativa />
               </>
             )}
           </>

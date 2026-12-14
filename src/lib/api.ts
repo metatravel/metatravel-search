@@ -49,6 +49,9 @@ export interface Programa {
   nome: string;
   cotacao_milheiro_brl: number | null;
   ativo: boolean;
+  /** Cotação vigente do milheiro (R$ por 1.000) e desde quando vale, como a API pública devolve. */
+  cotacao_atual_brl?: number | string | null;
+  cotacao_vigente_desde?: string | null;
 }
 
 /**

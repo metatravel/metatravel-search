@@ -1,12 +1,17 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { ArrowUpRight, Compass, History, Home, LogIn, LogOut, Search, Settings2, UserPlus, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Coins, Compass, History, Home, LogIn, LogOut, Search, Settings2, UserPlus, type LucideIcon } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { useCotacoes } from "@/lib/cotacoes";
 import { ICONES_ECOSSISTEMA, LOGOTIPO, MARCA } from "./marca";
 
-type ItemMenu = { to: string; rotulo: string; curto: string; icone: LucideIcon; exato?: boolean; quando: "sempre" | "logado" | "admin" };
+type ItemMenu = {
+  to: string; rotulo: string; curto: string; icone: LucideIcon; exato?: boolean;
+  quando: "sempre" | "logado" | "admin";
+  /** false: fica fora da barra inferior do celular (lá não cabe; o acesso é pelo rodapé e pelos avisos). */
+  dock?: boolean;
+};
 
 // Mesmos destinos do menu anterior; "Administração" só para o papel admin (a tela segue protegida pela API).
 const MENU: ItemMenu[] = [
@@ -14,6 +19,7 @@ const MENU: ItemMenu[] = [
   { to: "/busca", rotulo: "Buscar", curto: "Buscar", icone: Search, quando: "sempre" },
   { to: "/explorar", rotulo: "Explorar", curto: "Explorar", icone: Compass, quando: "logado" },
   { to: "/historico", rotulo: "Minhas Buscas", curto: "Buscas", icone: History, quando: "logado" },
+  { to: "/cotacoes", rotulo: "Cotações", curto: "Cotações", icone: Coins, quando: "sempre", dock: false },
   { to: "/admin", rotulo: "Administração", curto: "Admin", icone: Settings2, quando: "admin" },
 ];
 
@@ -30,6 +36,7 @@ const LEMAS: Record<string, string> = {
   "/explorar": "Explorar destinos",
   "/historico": "Minhas Buscas",
   "/admin": "Administração",
+  "/cotacoes": "Cotação do milheiro",
   "/login": "Entrar",
   "/cadastro": "Criar conta",
   "/definir-senha": "Definir senha",
@@ -184,9 +191,14 @@ export function AppShell({ children }: { children: ReactNode }) {
             <img src={MARCA.src} alt="" width={MARCA.largura} height={MARCA.altura} loading="lazy" className="h-10 w-auto shrink-0" />
             <img src={LOGOTIPO.src} alt="MetaTravel Buscador" width={LOGOTIPO.largura} height={LOGOTIPO.altura} loading="lazy" className="h-auto w-36 shrink-0 object-contain sm:w-40" />
           </div>
-          <p className="text-xs text-muted-foreground sm:text-right sm:text-sm">
-            © {new Date().getFullYear()} MetaTravel. Todos os direitos reservados.
-          </p>
+          <div className="flex flex-col gap-1 sm:items-end">
+            <p className="text-xs text-muted-foreground sm:text-right sm:text-sm">
+              © {new Date().getFullYear()} MetaTravel. Todos os direitos reservados.
+            </p>
+            <Link to="/cotacoes" className="text-xs font-semibold text-marca underline-offset-2 hover:underline sm:text-sm">
+              Cotações do milheiro (valores estimados)
+            </Link>
+          </div>
           {/* Abaixo de 1024px não há menu lateral: o ecossistema aparece aqui. */}
           <nav className="w-full border-t border-border pt-3 sm:col-span-2 lg:hidden" aria-label="Ecossistema MetaTravel (celular)">
             <p className="text-[10.5px] font-extrabold uppercase tracking-[0.16em] text-muted-foreground" aria-hidden="true">Ecossistema</p>
@@ -212,7 +224,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
 
       <nav className="mt-dock" aria-label="Menu principal (celular)">
-        {itens.map((item) => (
+        {itens.filter((item) => item.dock !== false).map((item) => (
           <NavLink key={item.to} to={item.to} end={item.exato}>
             <span className="ic"><item.icone aria-hidden="true" /></span>
             {item.curto}

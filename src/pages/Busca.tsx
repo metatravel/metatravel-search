@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import Modal from "@/components/Modal";
 import AvisoReserva from "@/components/AvisoReserva";
+import AvisoEstimativa from "@/components/AvisoEstimativa";
 import AeroportosInput from "@/components/AeroportosInput";
 import AirlineLogo from "@/components/AirlineLogo";
 import MelhorPreco, { LegendaParadas } from "@/components/MelhorPreco";
@@ -1447,6 +1448,8 @@ const Busca = () => {
               />
             </div>
           </div>
+
+          <AvisoEstimativa className="px-1" />
 
           {visao === "melhor_preco" && rows.length > 0 ? (
             // Mesmo com os filtros zerando tudo, o calendário mostra as datas como "fora dos filtros".

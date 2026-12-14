@@ -11,6 +11,7 @@ import Login from "./pages/Login";
 import Cadastro from "./pages/Cadastro";
 import Historico from "./pages/Historico";
 import Admin from "./pages/Admin";
+import Cotacoes from "./pages/Cotacoes";
 import DefinirSenha from "./pages/DefinirSenha";
 import NotFound from "./pages/NotFound";
 import RequireAuth from "./components/RequireAuth";
@@ -68,6 +69,7 @@ const App = () => (
           <Route path="/definir-senha" element={<DefinirSenha />} />
           <Route path="/historico" element={<RequireAuth><Historico /></RequireAuth>} />
           <Route path="/admin" element={<RequireAuth><Admin /></RequireAuth>} />
+          <Route path="/cotacoes" element={<Cotacoes />} />
           <Route path="*" element={<NotFound />} />
         </Routes>
         </AppShell>
