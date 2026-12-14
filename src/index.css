@@ -366,7 +366,6 @@
   .mt-brand .logo-marca { display: none; }
 }
 
-html.movimento-pausado *, html.movimento-pausado *::before, html.movimento-pausado *::after { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
   html { scroll-behavior: auto; }

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Compass, History, Home, LogIn, LogOut, Pause, Play, Search, Settings2, UserPlus, type LucideIcon } from "lucide-react";
+import { Compass, History, Home, LogIn, LogOut, Search, Settings2, UserPlus, type LucideIcon } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { useCotacoes } from "@/lib/cotacoes";
@@ -70,10 +70,6 @@ function useUsuario(): User | null {
   return user;
 }
 
-function lerMovimentoPausado(): boolean {
-  try { return localStorage.getItem("mt-movimento") === "pausado"; } catch { return false; }
-}
-
 /**
  * Estrutura comum de todas as telas: menu lateral (≥1280px), trilho de ícones (1024–1279px),
  * barra inferior (<1024px), topo com câmbio e acesso, e rodapé.
@@ -82,13 +78,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const user = useUsuario();
   const navigate = useNavigate();
   const { pathname } = useLocation();
-  const [pausado, setPausado] = useState(lerMovimentoPausado);
-
-  useEffect(() => {
-    document.documentElement.classList.toggle("movimento-pausado", pausado);
-    try { localStorage.setItem("mt-movimento", pausado ? "pausado" : "normal"); } catch { /* sem armazenamento */ }
-  }, [pausado]);
-
   const admin = user?.app_metadata?.role === "admin";
   const itens = MENU.filter((i) => i.quando === "sempre" || (i.quando === "logado" && user) || (i.quando === "admin" && admin));
 
@@ -120,18 +109,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             </NavLink>
           ))}
         </nav>
-        <div className="border-t border-border pt-2">
-          <button
-            type="button"
-            className="mt-item text-sm"
-            onClick={() => setPausado((p) => !p)}
-            title={pausado ? "Retomar movimento" : "Pausar movimento"}
-            aria-pressed={pausado}
-          >
-            {pausado ? <Play aria-hidden="true" /> : <Pause aria-hidden="true" />}
-            <span>{pausado ? "Retomar movimento" : "Pausar movimento"}</span>
-          </button>
-        </div>
       </aside>
 
       <div className="min-w-0 px-3 pb-28 pt-3 lg:pb-8 lg:pl-[116px] lg:pr-5 lg:pt-5 xl:pl-[304px]">
