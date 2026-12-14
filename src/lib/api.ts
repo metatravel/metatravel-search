@@ -177,6 +177,8 @@ export interface ProgramaAdmin {
   ativo: boolean;
   cotacao_atual_brl: number | null;
   cotacao_vigente_desde: string | null;
+  /** De onde veio a cotação atual ("seed", "manual" ou o nome do site). */
+  cotacao_fonte?: string | null;
 }
 
 export interface CotacaoHistorico {
@@ -321,10 +323,12 @@ export async function adminDeletarPrograma(id: number): Promise<void> {
   if (!res.ok) throw new Error(await res.text());
 }
 
-export async function adminRegistrarCotacao(programaId: number, valorBrl: number): Promise<CotacaoHistorico> {
+export async function adminRegistrarCotacao(programaId: number, valorBrl: number, fonte?: string): Promise<CotacaoHistorico> {
+  const corpo: { valor_brl: number; fonte?: string } = { valor_brl: valorBrl };
+  if (fonte?.trim()) corpo.fonte = fonte.trim();
   const res = await adminFetch(`/admin/programas/${programaId}/cotacao`, {
     method: "POST",
-    body: JSON.stringify({ valor_brl: valorBrl }),
+    body: JSON.stringify(corpo),
   });
   if (!res.ok) throw new Error(await res.text());
   return res.json();

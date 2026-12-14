@@ -29,6 +29,7 @@ class ProgramaAdminOut(BaseModel):
     ativo: bool
     cotacao_atual_brl: Optional[Decimal] = None
     cotacao_vigente_desde: Optional[datetime] = None
+    cotacao_fonte: Optional[str] = None
 
 
 class ProgramaCreate(BaseModel):
@@ -45,6 +46,10 @@ class ProgramaUpdate(BaseModel):
 
 class CotacaoCreate(BaseModel):
     valor_brl: Decimal = Field(..., gt=0, description="R$ por 1.000 milhas")
+    fonte: Optional[str] = Field(
+        None, max_length=120,
+        description="De onde veio o valor (ex.: 'Balcão de Milhas'). Vazio = 'manual'.",
+    )
 
 
 class CotacaoOut(BaseModel):
@@ -97,6 +102,7 @@ async def listar_programas_admin(
                 ativo=p.ativo,
                 cotacao_atual_brl=cot.valor_brl if cot else None,
                 cotacao_vigente_desde=cot.vigente_desde if cot else None,
+                cotacao_fonte=cot.fonte if cot else None,
             )
         )
     return resultado
@@ -146,6 +152,7 @@ async def atualizar_programa(
         moeda_taxas_default=prog.moeda_taxas_default, ativo=prog.ativo,
         cotacao_atual_brl=cot.valor_brl if cot else None,
         cotacao_vigente_desde=cot.vigente_desde if cot else None,
+        cotacao_fonte=cot.fonte if cot else None,
     )
 
 
@@ -196,7 +203,7 @@ async def registrar_cotacao(
     cot = CotacaoMilheiro(
         programa_id=programa_id,
         valor_brl=body.valor_brl,
-        fonte="manual",
+        fonte=(body.fonte or "").strip() or "manual",
     )
     session.add(cot)
     await session.commit()

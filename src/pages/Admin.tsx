@@ -8,6 +8,7 @@ import { Pencil, Trash2, Plus, Check, X, History } from "lucide-react";
 import Modal from "@/components/Modal";
 import { AirlineLogo as LogoPrograma } from "@/components/AirlineLogo";
 import { PageHeading } from "@/components/mt/pecas";
+import { idadeCotacao, rotuloFonte } from "@/lib/cotacao";
 import {
   adminListarProgramas,
   adminCriarPrograma,
@@ -63,6 +64,27 @@ function formatDate(iso: string | null): string {
   return new Date(iso).toLocaleDateString("pt-BR");
 }
 
+/** Data da última cotação, há quanto tempo e de onde veio; acima de 30 dias fica em destaque. */
+function CelulaAtualizacao({ iso, fonte }: { iso: string | null; fonte?: string | null }) {
+  const idade = idadeCotacao(iso);
+  if (!idade) return <span className="text-muted-foreground">—</span>;
+  return (
+    <div className="min-w-0 max-w-[260px]">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span className="whitespace-nowrap font-semibold text-noite">{formatDate(iso)}</span>
+        {idade.desatualizada ? (
+          <span className="mt-aviso--alerta whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-bold">
+            {idade.texto} · desatualizada
+          </span>
+        ) : (
+          <span className="whitespace-nowrap text-xs text-muted-foreground">{idade.texto}</span>
+        )}
+      </div>
+      <p className="mt-0.5 truncate text-xs text-muted-foreground" title={rotuloFonte(fonte)}>{rotuloFonte(fonte)}</p>
+    </div>
+  );
+}
+
 /** Botão "×" do canto dos diálogos. */
 function BotaoFechar({ onClick }: { onClick: () => void }) {
   return (
@@ -89,6 +111,7 @@ function ModalCotacao({
   onSaved: () => void;
 }) {
   const [valor, setValor] = useState(programa.cotacao_atual_brl?.toString() || "");
+  const [fonte, setFonte] = useState("");
   const [loading, setLoading] = useState(false);
   const [historico, setHistorico] = useState<CotacaoHistorico[]>([]);
 
@@ -103,7 +126,7 @@ function ModalCotacao({
     if (isNaN(v) || v <= 0) { toast.error("Valor inválido"); return; }
     setLoading(true);
     try {
-      await adminRegistrarCotacao(programa.id, v);
+      await adminRegistrarCotacao(programa.id, v, fonte);
       toast.success("Cotação atualizada!");
       onSaved();
       onClose();
@@ -148,6 +171,19 @@ function ModalCotacao({
           </div>
         </div>
 
+        <div>
+          <Label htmlFor="cotacao-fonte" className="mb-1.5 block">Fonte (opcional)</Label>
+          <Input
+            id="cotacao-fonte"
+            value={fonte}
+            onChange={(e) => setFonte(e.target.value)}
+            maxLength={120}
+            placeholder="Ex: Balcão de Milhas"
+            onKeyDown={(e) => e.key === "Enter" && salvar()}
+          />
+          <p className="mt-1.5 text-xs text-muted-foreground">A data da atualização é registrada sozinha. Sem fonte, fica como "manual".</p>
+        </div>
+
         {historico.length > 0 && (
           <div>
             <p className="mb-2 flex items-center gap-2 text-[11px] font-extrabold uppercase tracking-[0.16em] text-muted-foreground">
@@ -161,7 +197,7 @@ function ModalCotacao({
                 >
                   <span className="whitespace-nowrap font-mono font-semibold text-noite">R$ {Number(c.valor_brl).toFixed(2).replace(".", ",")}</span>
                   <span className="text-center text-muted-foreground">{formatDate(c.vigente_desde)}</span>
-                  <span className="truncate text-right text-muted-foreground">{c.fonte}</span>
+                  <span className="truncate text-right text-muted-foreground" title={rotuloFonte(c.fonte)}>{rotuloFonte(c.fonte)}</span>
                 </li>
               ))}
             </ul>
@@ -370,7 +406,7 @@ const Admin = () => {
                 <th scope="col">Programa</th>
                 <th scope="col">Slug</th>
                 <th scope="col" className="!text-right">R$ / 1.000 pts</th>
-                <th scope="col">Vigente desde</th>
+                <th scope="col">Atualizado em</th>
                 <th scope="col">Status</th>
                 <th scope="col">Ações</th>
               </tr>
@@ -419,7 +455,9 @@ const Admin = () => {
                           <span className="text-muted-foreground">—</span>
                         )}
                       </td>
-                      <td className={`whitespace-nowrap text-sm text-muted-foreground ${esmaecer}`}>{formatDate(p.cotacao_vigente_desde)}</td>
+                      <td className={`text-sm ${esmaecer}`}>
+                        <CelulaAtualizacao iso={p.cotacao_vigente_desde} fonte={p.cotacao_fonte} />
+                      </td>
                       <td>
                         <button
                           type="button"
