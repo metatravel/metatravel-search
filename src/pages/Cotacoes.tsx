@@ -22,7 +22,7 @@ function paraLinhas(programas: Programa[]): LinhaCotacao[] {
     .map((p) => ({
       slug: p.slug,
       nome: p.nome,
-      valor: p.cotacao_atual_brl != null ? Number(p.cotacao_atual_brl) : null,
+      valor: p.cotacao_atual_brl != null && Number.isFinite(Number(p.cotacao_atual_brl)) ? Number(p.cotacao_atual_brl) : null,
       atualizadoEm: p.cotacao_vigente_desde ?? null,
     }))
     .sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
@@ -33,8 +33,8 @@ function Atualizacao({ iso }: { iso: string | null }) {
   if (!iso || !idade) return <span className="text-muted-foreground">—</span>;
   return (
     <span className="whitespace-nowrap">
-      <span className="font-semibold text-noite">{new Date(iso).toLocaleDateString("pt-BR")}</span>
-      <span className="ml-1.5 text-xs text-muted-foreground">{idade.texto}</span>
+      <span className="font-semibold text-noite">{new Date(iso).toLocaleDateString("pt-BR")}</span>{" "}
+      <span className="text-xs text-muted-foreground">· {idade.texto}</span>
     </span>
   );
 }
@@ -91,8 +91,8 @@ const Cotacoes = () => {
           <p>Verifique a conexão e tente de novo.</p>
         </Estado>
       ) : linhas && linhas.length === 0 ? (
-        <Estado icone={<Coins />} titulo="Nenhum programa com cotação ainda.">
-          <p>Quando houver cotações cadastradas, elas aparecem aqui.</p>
+        <Estado icone={<Coins />} titulo="Nenhum programa ativo no momento.">
+          <p>Quando houver programas ativos, as cotações aparecem aqui.</p>
         </Estado>
       ) : (
         <>
@@ -140,7 +140,7 @@ const Cotacoes = () => {
                     <AirlineLogo programa={l.slug} moldura />
                     <div className="min-w-0 flex-1">
                       <p className="break-words font-semibold leading-snug text-noite">{l.nome}</p>
-                      <p className="text-xs"><Atualizacao iso={l.atualizadoEm} /></p>
+                      <p className="text-xs"><span className="text-muted-foreground">Atualizado em </span><Atualizacao iso={l.atualizadoEm} /></p>
                     </div>
                     <div className="text-right">
                       <Valor valor={l.valor} />
@@ -160,7 +160,7 @@ const Cotacoes = () => {
 
           <p className="text-xs leading-relaxed text-muted-foreground">
             O total em R$ das buscas soma as milhas convertidas por esta cotação e as taxas do programa convertidas pelo
-            câmbio do dia. Programas sem cotação aparecem nas buscas sem valor em reais.
+            câmbio comercial do dia. Programas sem cotação aparecem nas buscas sem o total em reais.
           </p>
         </>
       )}
