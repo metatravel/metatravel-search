@@ -1,20 +1,21 @@
 """
-Endpoints de administração — gerenciamento de programas e cotações do milheiro.
-Requer usuário administrador (ver app.auth.require_admin).
+Endpoints de administração — programas, cotações do milheiro e pontos da tarifa de
+parceiro do Azul Pelo Mundo. Requer usuário administrador (ver app.auth.require_admin).
 """
-from datetime import datetime
+from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Optional
+from typing import Literal, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import require_admin
 from app.database import get_session
-from app.models.milhas import CotacaoMilheiro, ProgramaMilhas
+from app.models.milhas import CotacaoMilheiro, ProgramaMilhas, TarifaAzulParceiro
+from app.services.azul_pelo_mundo import invalidar_tarifas, pais_do_destino
 
 router = APIRouter(prefix="/api/admin", tags=["admin"], dependencies=[Depends(require_admin)])
 
@@ -212,3 +213,84 @@ async def registrar_cotacao(
         id=cot.id, programa_id=cot.programa_id,
         valor_brl=cot.valor_brl, vigente_desde=cot.vigente_desde, fonte=cot.fonte,
     )
+
+
+# ── Azul Pelo Mundo: pontos da tarifa de parceiro (United/Copa) ──────────────
+
+class TarifaAzulOut(BaseModel):
+    id: int
+    cia: str
+    destino: str
+    cabine: str
+    pontos: int
+    atualizado_em: datetime
+
+
+class TarifaAzulIn(BaseModel):
+    cia: Literal["UA", "CM"]
+    destino: str = Field(..., min_length=2, max_length=3, description="IATA do aeroporto (PTY) ou país (US)")
+    cabine: Literal["economica", "executiva"] = "economica"
+    pontos: int = Field(..., ge=1000, le=2_000_000)
+
+    @field_validator("destino", mode="before")
+    @classmethod
+    def _limpar_destino(cls, v: object) -> object:
+        return v.strip().upper() if isinstance(v, str) else v
+
+
+def _tarifa_out(t: TarifaAzulParceiro) -> TarifaAzulOut:
+    return TarifaAzulOut(id=t.id, cia=t.cia, destino=t.destino, cabine=t.cabine, pontos=t.pontos,
+                         atualizado_em=t.atualizado_em)
+
+
+def _destino_valido(destino: str) -> str:
+    d = destino.strip().upper()
+    pais = pais_do_destino(d) if d.isalpha() and len(d) in (2, 3) else None
+    if pais is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Destino desconhecido: use o código do aeroporto (ex.: PTY) ou do país (ex.: US).",
+        )
+    if pais == "BR":
+        raise HTTPException(status_code=422, detail="Destino no Brasil não tem tarifa de parceiro estimada.")
+    return d
+
+
+@router.get("/tarifas-azul", response_model=list[TarifaAzulOut])
+async def listar_tarifas_azul(session: AsyncSession = Depends(get_session)) -> list[TarifaAzulOut]:
+    """Pontos usados na linha 'Azul Pelo Mundo · estimado' da busca."""
+    stmt = select(TarifaAzulParceiro).order_by(
+        TarifaAzulParceiro.cia, TarifaAzulParceiro.cabine, TarifaAzulParceiro.destino
+    )
+    return [_tarifa_out(t) for t in (await session.execute(stmt)).scalars().all()]
+
+
+@router.put("/tarifas-azul", response_model=TarifaAzulOut)
+async def salvar_tarifa_azul(body: TarifaAzulIn, session: AsyncSession = Depends(get_session)) -> TarifaAzulOut:
+    """Cria ou atualiza os pontos de (cia, destino, cabine)."""
+    destino = _destino_valido(body.destino)
+    stmt = select(TarifaAzulParceiro).where(
+        TarifaAzulParceiro.cia == body.cia,
+        TarifaAzulParceiro.destino == destino,
+        TarifaAzulParceiro.cabine == body.cabine,
+    )
+    tarifa = (await session.execute(stmt)).scalar_one_or_none()
+    if tarifa is None:
+        tarifa = TarifaAzulParceiro(cia=body.cia, destino=destino, cabine=body.cabine)
+        session.add(tarifa)
+    tarifa.pontos = body.pontos
+    tarifa.atualizado_em = datetime.now(timezone.utc)
+    await session.commit()
+    await session.refresh(tarifa)
+    await invalidar_tarifas()
+    return _tarifa_out(tarifa)
+
+
+@router.delete("/tarifas-azul/{tarifa_id}", status_code=204)
+async def remover_tarifa_azul(tarifa_id: int, session: AsyncSession = Depends(get_session)) -> None:
+    tarifa = await session.get(TarifaAzulParceiro, tarifa_id)
+    if tarifa is None:
+        raise HTTPException(status_code=404, detail="Tarifa não encontrada")
+    await session.delete(tarifa)
+    await session.commit()
+    await invalidar_tarifas()

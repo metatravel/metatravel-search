@@ -349,6 +349,38 @@ export async function adminHistoricoCotacoes(programaId: number): Promise<Cotaca
   return res.json();
 }
 
+// ── Azul Pelo Mundo: pontos da tarifa de parceiro (Administração) ────────────
+
+export interface TarifaAzul {
+  id: number;
+  /** UA (United) ou CM (Copa). */
+  cia: string;
+  /** Aeroporto (IATA, ex.: PTY) ou país inteiro (ISO, ex.: US). */
+  destino: string;
+  cabine: "economica" | "executiva";
+  pontos: number;
+  atualizado_em: string;
+}
+
+export async function adminListarTarifasAzul(): Promise<TarifaAzul[]> {
+  const res = await adminFetch("/admin/tarifas-azul");
+  if (!res.ok) throw new Error(await lerErro(res));
+  return res.json();
+}
+
+export async function adminSalvarTarifaAzul(
+  body: Pick<TarifaAzul, "cia" | "destino" | "cabine" | "pontos">,
+): Promise<TarifaAzul> {
+  const res = await adminFetch("/admin/tarifas-azul", { method: "PUT", body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(await lerErro(res));
+  return res.json();
+}
+
+export async function adminRemoverTarifaAzul(id: number): Promise<void> {
+  const res = await adminFetch(`/admin/tarifas-azul/${id}`, { method: "DELETE" });
+  if (!res.ok) throw new Error(await lerErro(res));
+}
+
 export async function buscarPassagens(body: BuscaRequest): Promise<BuscaResponse> {
   const authHeaders = await getAuthHeaders();
   const controller = new AbortController();

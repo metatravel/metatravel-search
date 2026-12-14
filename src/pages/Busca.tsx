@@ -423,8 +423,9 @@ function TripCard({
 // ─── SeloEstimada ─────────────────────────────────────────────────────────────
 
 /** Marca a linha do Azul Pelo Mundo: valor estimado, não visto pela fonte. */
-function SeloEstimada({ cia }: { cia?: string | null }) {
-  const parceira = cia ? CIA_PARCEIRA[cia] ?? cia : null;
+function SeloEstimada({ cias }: { cias: (string | null | undefined)[] }) {
+  const nomes = [...new Set(cias.filter((c): c is string => !!c).map((c) => CIA_PARCEIRA[c] ?? c))];
+  const parceira = nomes.length ? nomes.join("/") : null;
   const dica = `Tarifa de parceiro${parceira ? ` ${parceira}` : ""} estimada. Confira no Azul Pelo Mundo antes de cotar.`;
   return (
     <span title={dica} className="rounded-md bg-alerta-fundo px-1.5 py-0.5 text-[10px] font-bold text-alerta">
@@ -472,7 +473,8 @@ function DetailModal({
   const linkAzulPeloMundo = !estimada && row.internacional
     ? urlAzulPeloMundo(row.origem, row.destino, row.data_ida, activeCabine)
     : null;
-  const ciaEstimada = row.cia_estimada ? CIA_PARCEIRA[row.cia_estimada] ?? row.cia_estimada : "parceira";
+  const ciaEstimada = info?.cia_estimada ? CIA_PARCEIRA[info.cia_estimada] ?? info.cia_estimada : "parceira";
+  const cabineTexto = (CABINE_LABELS[activeCabine as Cabine] ?? activeCabine).toLowerCase();
 
   return (
     <Modal onClose={onClose} labelledBy="detalhe-titulo" className="flex max-h-[92vh] max-w-3xl flex-col overflow-hidden">
@@ -547,7 +549,7 @@ function DetailModal({
                 <div>
                   <p className="font-titulo text-xl font-extrabold text-noite">≈ {formatMilhas(info.milhas)}</p>
                   <p className="mt-0.5 text-sm text-muted-foreground">
-                    Tarifa de parceiro {ciaEstimada} na econômica, mais taxas
+                    Tarifa de parceiro {ciaEstimada} na {cabineTexto}, mais taxas
                   </p>
                   {info.custo_total_brl != null && (
                     <p className="mt-0.5 text-sm">Total: <TotalBrl info={info} cotacoes={cotacoes} /></p>
@@ -1606,7 +1608,7 @@ const Busca = () => {
                               <span className="flex items-center gap-2.5 whitespace-nowrap font-semibold text-foreground">
                                 <AirlineLogo programa={row.programa} moldura />
                                 {nome}
-                                {row.estimada && <SeloEstimada cia={row.cia_estimada} />}
+                                {row.estimada && <SeloEstimada cias={Object.values(row.cabines).map((i) => i?.cia_estimada)} />}
                               </span>
                             </td>
                             <td className="whitespace-nowrap">

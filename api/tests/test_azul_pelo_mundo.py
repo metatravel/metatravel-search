@@ -19,10 +19,15 @@ from app.config import settings  # noqa: E402
 from app.schemas.busca import BuscaRequest  # noqa: E402
 from app.schemas.oferta import Cabine, Oferta, Sentido  # noqa: E402
 from app.services import orquestrador  # noqa: E402
+from app.services import azul_pelo_mundo  # noqa: E402
 from app.services.azul_pelo_mundo import (  # noqa: E402
     FONTE_ESTIMATIVA,
+    TARIFAS_CALIBRADAS,
     eh_internacional,
     estimar_ofertas_azul,
+    pais_do_destino,
+    pontos_da_tabela,
+    tarifas_vigentes,
     url_azul_pelo_mundo,
 )
 
@@ -143,6 +148,83 @@ def test_estimativa_nao_gera_estimativa():
     assert estimar_ofertas_azul([est]) == []
 
 
+# ── tabela editável ───────────────────────────────────────────────────────────
+
+def test_aeroporto_vale_antes_do_pais():
+    tabela = {("UA", "IAH", "economica"): 90_000, ("UA", "US", "economica"): 99_000}
+    assert pontos_da_tabela(tabela, "UA", "IAH", "economica") == 90_000
+    assert pontos_da_tabela(tabela, "UA", "EWR", "economica") == 99_000
+    assert pontos_da_tabela(tabela, "UA", "LHR", "economica") is None
+    assert pontos_da_tabela(tabela, "CM", "IAH", "economica") is None
+
+
+def test_executiva_estima_quando_a_tabela_tem_a_linha():
+    tabela = {**TARIFAS_CALIBRADAS, ("CM", "PTY", "executiva"): 146_000}
+    (est,) = estimar_ofertas_azul([_sinal(destino="PTY", cias=("CM",), cabine=Cabine.EXECUTIVA)], tabela)
+    assert (est.milhas, est.cabine) == (146_000, Cabine.EXECUTIVA)
+    assert "/BUSINESS/" in est.link_reserva
+    # Sem a linha de executiva, nada (a tabela padrão só tem econômica).
+    assert estimar_ofertas_azul([_sinal(destino="PTY", cias=("CM",), cabine=Cabine.EXECUTIVA)]) == []
+
+
+def test_tabela_vazia_nao_estima():
+    assert estimar_ofertas_azul([_sinal(cias=("UA",))], {}) == []
+
+
+def test_econ_e_executiva_do_mesmo_dia_sao_estimativas_separadas():
+    tabela = {**TARIFAS_CALIBRADAS, ("UA", "US", "executiva"): 250_000}
+    ests = estimar_ofertas_azul([_sinal(cias=("UA",)), _sinal(cias=("UA",), cabine=Cabine.EXECUTIVA)], tabela)
+    assert sorted(e.milhas for e in ests) == [99_000, 250_000]
+
+
+def test_pais_do_destino():
+    assert pais_do_destino("PTY") == "PA"
+    assert pais_do_destino("us") == "US"
+    assert pais_do_destino("ZZ") is None
+    assert pais_do_destino("ZZQ") is None
+
+
+class _SessaoTabela:
+    def __init__(self, linhas=None, erro=None):
+        self.linhas, self.erro, self.consultas = linhas or [], erro, 0
+
+    async def execute(self, *_a, **_k):
+        self.consultas += 1
+        if self.erro:
+            raise self.erro
+
+        class R:
+            def __init__(self, linhas):
+                self._l = linhas
+
+            def all(self):
+                return self._l
+        return R(self.linhas)
+
+
+@pytest.fixture
+def sem_cache(monkeypatch):
+    monkeypatch.setattr(settings, "upstash_redis_rest_url", "")
+    monkeypatch.setattr(settings, "upstash_redis_rest_token", "")
+    from app.services import cache as cache_mod
+    monkeypatch.setattr(cache_mod, "_client", None)
+    monkeypatch.setattr(azul_pelo_mundo, "_mem", {"tabela": None, "ts": 0.0})
+
+
+def test_tabela_vem_do_banco_e_fica_em_memoria(sem_cache):
+    sessao = _SessaoTabela([("CM", "PTY", "economica", 80_000)])
+    assert asyncio.run(tarifas_vigentes(sessao)) == {("CM", "PTY", "economica"): 80_000}
+    assert asyncio.run(tarifas_vigentes(sessao)) == {("CM", "PTY", "economica"): 80_000}
+    assert sessao.consultas == 1
+    asyncio.run(azul_pelo_mundo.invalidar_tarifas())
+    asyncio.run(tarifas_vigentes(sessao))
+    assert sessao.consultas == 2
+
+
+def test_banco_fora_do_ar_usa_a_calibracao(sem_cache):
+    assert asyncio.run(tarifas_vigentes(_SessaoTabela(erro=RuntimeError("db")))) == TARIFAS_CALIBRADAS
+
+
 # ── cias do seats.aero ────────────────────────────────────────────────────────
 
 def test_cias_da_cabine():
@@ -199,6 +281,11 @@ def ambiente(monkeypatch):
 
     monkeypatch.setattr(orquestrador, "cache_get", _get)
     monkeypatch.setattr(orquestrador, "cache_set", _set)
+
+    async def _tarifas(_session):
+        return dict(TARIFAS_CALIBRADAS)
+
+    monkeypatch.setattr(orquestrador, "tarifas_vigentes", _tarifas)
     return dados
 
 

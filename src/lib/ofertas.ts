@@ -15,6 +15,8 @@ export type CabineInfo = {
   qualidade_resgate: string | null;
   /** Quando a fonte viu esta cabine pela última vez. */
   atualizado_em: string;
+  /** Na linha estimada do Azul Pelo Mundo: cia parceira desta cabine (UA ou CM). */
+  cia_estimada?: string | null;
 };
 
 export type ResultRow = {
@@ -23,8 +25,6 @@ export type ResultRow = {
   cabines: Partial<Record<string, CabineInfo>>;
   /** Tarifa de parceiro da Azul estimada (Azul Pelo Mundo); fica numa linha própria. */
   estimada?: boolean;
-  /** Cia parceira da estimativa (UA ou CM). */
-  cia_estimada?: string | null;
   /** Origem e destino em países diferentes (mostra o link do Azul Pelo Mundo). */
   internacional?: boolean;
 };
@@ -39,7 +39,6 @@ export function groupOfertas(ofertas: Oferta[]): ResultRow[] {
       map.set(key, {
         key, data_ida: o.data_ida, atualizado_em: o.atualizado_em, programa: o.programa, origem: o.origem, destino: o.destino,
         sentido: o.sentido ?? "ida", cabines: {}, estimada,
-        cia_estimada: estimada ? (o.cias_operadoras?.[0] ?? null) : null,
         internacional: o.internacional === true,
       });
     }
@@ -55,6 +54,7 @@ export function groupOfertas(ofertas: Oferta[]): ResultRow[] {
       economia_percentual: o.economia_percentual ?? null,
       qualidade_resgate: o.qualidade_resgate ?? null,
       atualizado_em: o.atualizado_em,
+      cia_estimada: estimada ? (o.cias_operadoras?.[0] ?? null) : null,
     };
     if (o.atualizado_em > row.atualizado_em) row.atualizado_em = o.atualizado_em;
     if (o.internacional === true) row.internacional = true;

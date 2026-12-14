@@ -29,7 +29,7 @@ describe("groupOfertas com estimativa do Azul Pelo Mundo", () => {
     expect(real.estimada).toBe(false);
     expect(real.cabines.economica?.milhas).toBe(120_000);
     expect(est.estimada).toBe(true);
-    expect(est.cia_estimada).toBe("UA");
+    expect(est.cabines.economica?.cia_estimada).toBe("UA");
     expect(est.cabines.economica?.taxas_informadas).toBe(false);
     expect(est.key).not.toBe(real.key);
   });
@@ -40,7 +40,18 @@ describe("groupOfertas com estimativa do Azul Pelo Mundo", () => {
       oferta({ cabine: "executiva", internacional: true }),
     ]);
     expect(row.internacional).toBe(true);
-    expect(row.cia_estimada).toBeNull();
+    expect(row.cabines.economica?.cia_estimada).toBeNull();
+  });
+
+  it("estimada de econômica e de executiva no mesmo dia ficam na mesma linha, cada uma com sua cia", () => {
+    const est = { estimada: true, taxas_informadas: false, internacional: true, fonte: "estimativa_azul_pelo_mundo" };
+    const rows = groupOfertas([
+      oferta({ ...est, milhas: 99_000, cias_operadoras: ["UA"] }),
+      oferta({ ...est, cabine: "executiva", milhas: 146_000, cias_operadoras: ["CM"] }),
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].cabines.economica?.cia_estimada).toBe("UA");
+    expect(rows[0].cabines.executiva?.cia_estimada).toBe("CM");
   });
 
   it("resultado salvo antes da mudança (sem os campos novos) continua agrupando", () => {

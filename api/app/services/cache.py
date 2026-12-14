@@ -61,6 +61,19 @@ async def cache_set(key: str, value: Any, ttl: int = 900) -> bool:
         return False
 
 
+async def cache_delete(key: str) -> bool:
+    """Apaga a chave; False sem Redis ou com erro (quem lê cai no TTL normal)."""
+    client = _get_client()
+    if client is None:
+        return False
+    try:
+        await client.delete(key)
+        return True
+    except Exception as exc:
+        logger.warning("[cache] erro no delete (%s): %s", key, exc)
+        return False
+
+
 async def cache_incr(key: str, ttl: int) -> Optional[int]:
     """Incrementa um contador com expiração; None quando o Redis não está disponível."""
     client = _get_client()

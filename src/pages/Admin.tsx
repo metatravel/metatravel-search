@@ -8,6 +8,7 @@ import { Pencil, Trash2, Plus, Check, X, History } from "lucide-react";
 import Modal from "@/components/Modal";
 import { AirlineLogo as LogoPrograma } from "@/components/AirlineLogo";
 import { PageHeading } from "@/components/mt/pecas";
+import TarifasAzul from "@/components/admin/TarifasAzul";
 import { idadeCotacao, rotuloFonte } from "@/lib/cotacao";
 import {
   adminListarProgramas,
@@ -275,7 +276,7 @@ function ModalNovoPrograma({
               onClick={() => setSelecionado(isSel ? null : p)}
               className={`flex min-w-0 items-center gap-3 rounded-[14px] bg-white p-3 text-left transition-[transform,box-shadow] duration-200 hover:-translate-y-0.5 ${
                 isSel
-                  ? "shadow-[0_0_0_2px_var(--marca-viva),var(--relevo)]"
+                  ? "shadow-relevo ring-2 ring-marca-viva"
                   : "shadow-relevo hover:shadow-relevo-alto"
               }`}
             >
@@ -506,6 +507,8 @@ const Admin = () => {
           </table>
         </div>
       </div>
+
+      <TarifasAzul />
 
       {modalCotacao && (
         <ModalCotacao

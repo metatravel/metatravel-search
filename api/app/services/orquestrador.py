@@ -16,7 +16,12 @@ from app.adapters.base import BaseAdapter, ResultadoFonte
 from app.adapters.registry import fontes_ativas
 from app.schemas.busca import BuscaRequest
 from app.schemas.oferta import Oferta, Sentido
-from app.services.azul_pelo_mundo import estimar_ofertas_azul, marcar_internacional
+from app.services.azul_pelo_mundo import (
+    PROGRAMAS_SINAL,
+    estimar_ofertas_azul,
+    marcar_internacional,
+    tarifas_vigentes,
+)
 from app.services.cache import cache_get, cache_set
 from app.services.cash_enrichment import enriquecer_com_cash
 from app.services.valoracao import valorar_ofertas
@@ -138,7 +143,8 @@ async def buscar_passagens(req: BuscaRequest, session: AsyncSession) -> Resultad
 
     # Tarifa de parceiro da Azul estimada pela vaga saver de United/Copa no Aeroplan e
     # no LifeMiles. Antes do filtro: o sinal vale mesmo quando só a Azul foi pedida.
-    todas.extend(estimar_ofertas_azul(todas))
+    if any(o.programa in PROGRAMAS_SINAL for o in todas):
+        todas.extend(estimar_ofertas_azul(todas, await tarifas_vigentes(session)))
     marcar_internacional(todas)
 
     # Filtra por programas se o usuário especificou

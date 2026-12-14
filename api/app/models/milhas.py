@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Optional
 from uuid import UUID
 
-from sqlalchemy import BigInteger, Boolean, Date, ForeignKey, Integer, MetaData, Numeric, Text, func
+from sqlalchemy import BigInteger, Boolean, Date, ForeignKey, Integer, MetaData, Numeric, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -83,3 +83,20 @@ class BuscaResultado(Base):
     resposta: Mapped[dict] = mapped_column(JSONB)
     criado_em: Mapped[datetime] = mapped_column(server_default=func.now())
 
+
+class TarifaAzulParceiro(Base):
+    """Pontos da tarifa de parceiro (United/Copa) no Azul Pelo Mundo, por destino e cabine.
+
+    `destino` é um aeroporto (IATA, 3 letras) ou um país (ISO, 2 letras); o aeroporto vale
+    antes do país. Editável na Administração; ver app/services/azul_pelo_mundo.py.
+    """
+
+    __tablename__ = "tarifas_azul_parceiros"
+    __table_args__ = (UniqueConstraint("cia", "destino", "cabine", name="tarifas_azul_parceiros_unica"),)
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    cia: Mapped[str] = mapped_column(Text)
+    destino: Mapped[str] = mapped_column(Text)
+    cabine: Mapped[str] = mapped_column(Text, server_default="economica")
+    pontos: Mapped[int] = mapped_column(Integer)
+    atualizado_em: Mapped[datetime] = mapped_column(server_default=func.now())
