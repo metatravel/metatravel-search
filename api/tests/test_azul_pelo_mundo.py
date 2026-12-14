@@ -186,7 +186,10 @@ def test_pais_do_destino():
 
 class _SessaoTabela:
     def __init__(self, linhas=None, erro=None):
-        self.linhas, self.erro, self.consultas = linhas or [], erro, 0
+        self.linhas, self.erro, self.consultas, self.rollbacks = linhas or [], erro, 0, 0
+
+    async def rollback(self):
+        self.rollbacks += 1
 
     async def execute(self, *_a, **_k):
         self.consultas += 1
@@ -221,8 +224,17 @@ def test_tabela_vem_do_banco_e_fica_em_memoria(sem_cache):
     assert sessao.consultas == 2
 
 
-def test_banco_fora_do_ar_usa_a_calibracao(sem_cache):
-    assert asyncio.run(tarifas_vigentes(_SessaoTabela(erro=RuntimeError("db")))) == TARIFAS_CALIBRADAS
+def test_banco_fora_do_ar_usa_a_calibracao_e_libera_a_sessao(sem_cache):
+    sessao = _SessaoTabela(erro=RuntimeError("db"))
+    assert asyncio.run(tarifas_vigentes(sessao)) == TARIFAS_CALIBRADAS
+    assert sessao.rollbacks == 1  # a valoração usa a mesma sessão logo depois
+
+
+def test_banco_fora_do_ar_usa_a_ultima_tabela_lida(sem_cache):
+    asyncio.run(tarifas_vigentes(_SessaoTabela([("CM", "PTY", "economica", 80_000)])))
+    azul_pelo_mundo._mem["ts"] = 0.0  # cópia local vencida
+    sessao = _SessaoTabela(erro=RuntimeError("db"))
+    assert asyncio.run(tarifas_vigentes(sessao)) == {("CM", "PTY", "economica"): 80_000}
 
 
 # ── cias do seats.aero ────────────────────────────────────────────────────────

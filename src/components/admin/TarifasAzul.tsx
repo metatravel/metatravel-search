@@ -188,7 +188,10 @@ function ModalRemoverTarifa({
         Remover {nomeCia(tarifa.cia)} · {tarifa.destino} ({ROTULO_CABINE[tarifa.cabine].toLowerCase()})?
       </h2>
       <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
-        A busca deixa de estimar o Azul Pelo Mundo para este destino. O link de conferência continua no detalhe.
+        {ehPais(tarifa.destino)
+          ? "A busca deixa de usar esta tarifa para o país. Aeroportos com tarifa própria continuam estimados."
+          : "A busca deixa de usar esta tarifa. Se houver tarifa do país inteiro para a mesma cia e cabine, ela passa a valer para este destino."}
+        {" "}O link de conferência continua no detalhe.
       </p>
       <div className="mt-6 flex flex-wrap justify-end gap-2">
         <Button variant="outline" onClick={onCancelar}>Cancelar</Button>
@@ -274,7 +277,7 @@ export default function TarifasAzul() {
           <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
             Pontos da linha estimada da busca, usada quando o Aeroplan ou o LifeMiles mostram vaga saver em voo
             United ou Copa saindo do Brasil. Sem tarifa para o destino, nada é estimado. A mudança vale para buscas
-            novas em até 15 minutos.
+            novas em até 20 minutos.
           </p>
         </div>
         {estado === "ok" && tarifas.length > 0 && novaTarifa}
@@ -345,12 +348,12 @@ export default function TarifasAzul() {
                         <span className="flex items-center gap-2">
                           <button type="button" onClick={() => setModal({ tarifa: t })}
                             className="botao botao--claro botao--icone"
-                            aria-label={`Editar pontos de ${nomeCia(t.cia)} ${t.destino}`} title="Editar pontos">
+                            aria-label={`Editar pontos de ${nomeCia(t.cia)} ${t.destino}, ${(ROTULO_CABINE[t.cabine] ?? t.cabine).toLowerCase()}`} title="Editar pontos">
                             <Pencil className="h-4 w-4" />
                           </button>
                           <button type="button" onClick={() => setRemovendo(t)}
                             className="botao botao--claro botao--icone !text-destructive"
-                            aria-label={`Remover ${nomeCia(t.cia)} ${t.destino}`} title="Remover tarifa">
+                            aria-label={`Remover ${nomeCia(t.cia)} ${t.destino}, ${(ROTULO_CABINE[t.cabine] ?? t.cabine).toLowerCase()}`} title="Remover tarifa">
                             <Trash2 className="h-4 w-4" />
                           </button>
                         </span>

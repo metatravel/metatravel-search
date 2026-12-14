@@ -13,6 +13,13 @@ describe("lerPontos", () => {
     expect(lerPontos("999")).toBeNull();
     expect(lerPontos("2.000.001")).toBeNull();
   });
+  it("recusa formato ambíguo em vez de adivinhar", () => {
+    expect(lerPontos("78,5")).toBeNull();
+    expect(lerPontos("78,500")).toBeNull();
+    expect(lerPontos("-1000")).toBeNull();
+    expect(lerPontos("78.50")).toBeNull();
+    expect(lerPontos("78k")).toBeNull();
+  });
 });
 
 describe("lerDestino", () => {

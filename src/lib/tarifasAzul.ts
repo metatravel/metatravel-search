@@ -4,11 +4,14 @@
 export const PONTOS_MIN = 1_000;
 export const PONTOS_MAX = 2_000_000;
 
-/** "78.500", "78500" ou "78 500" → 78500. Fora da faixa ou sem dígitos → null. */
+// Inteiro sem separador ("78500") ou com milhar por ponto ou espaço ("78.500", "78 500").
+const FORMATO_PONTOS = /^(\d+|\d{1,3}([. ]\d{3})+)$/;
+
+/** "78.500", "78500" ou "78 500" → 78500. Vírgula, sinal, letras ou fora da faixa → null. */
 export function lerPontos(texto: string): number | null {
-  const digitos = texto.replace(/\D/g, "");
-  if (!digitos) return null;
-  const n = Number(digitos);
+  const t = texto.trim();
+  if (!FORMATO_PONTOS.test(t)) return null;
+  const n = Number(t.replace(/[. ]/g, ""));
   return Number.isSafeInteger(n) && n >= PONTOS_MIN && n <= PONTOS_MAX ? n : null;
 }
 

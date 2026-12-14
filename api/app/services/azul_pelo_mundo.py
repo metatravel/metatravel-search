@@ -143,6 +143,11 @@ async def tarifas_vigentes(session: AsyncSession) -> Tabela:
         tabela = _de_lista((await session.execute(stmt)).all())
     except Exception as exc:  # noqa: BLE001
         logger.warning("[azul_pelo_mundo] tabela indisponível, usando a anterior/calibrada: %s", exc)
+        # A mesma sessão segue para a valoração: transação abortada derrubaria a próxima consulta.
+        try:
+            await session.rollback()
+        except Exception as exc_rb:  # noqa: BLE001
+            logger.warning("[azul_pelo_mundo] rollback após falha: %s", exc_rb)
         return dict(_mem["tabela"] if _mem["tabela"] is not None else TARIFAS_CALIBRADAS)
 
     await cache_set(_REDIS_KEY, [[c, d, cab, p] for (c, d, cab), p in tabela.items()], ttl=_TTL_S)
@@ -151,7 +156,7 @@ async def tarifas_vigentes(session: AsyncSession) -> Tabela:
 
 
 async def invalidar_tarifas() -> None:
-    """Depois de editar a tabela: esta instância relê já; as outras em até 5 minutos sem Redis."""
+    """Depois de editar a tabela: esta instância relê já; as outras, quando a cópia local vencer (até 5 min)."""
     _mem.update(tabela=None, ts=0.0)
     await cache_delete(_REDIS_KEY)
 
