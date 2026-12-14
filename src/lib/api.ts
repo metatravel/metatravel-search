@@ -78,6 +78,12 @@ export interface Oferta {
   custo_total_brl: number | null;
   link_reserva: string | null;
   fonte: string;
+  /** true: tarifa de parceiro da Azul estimada (não vista pela fonte); o link leva ao Azul Pelo Mundo. */
+  estimada?: boolean;
+  /** true: origem e destino em países diferentes. */
+  internacional?: boolean;
+  /** Cias com vaga nesta cabine segundo a fonte; na estimada, a cia parceira (UA ou CM). */
+  cias_operadoras?: string[] | null;
   /** "ida" = origem→destino; "volta" = destino→origem (só em buscas de ida e volta). */
   sentido: "ida" | "volta";
   /** Quando a fonte viu a disponibilidade pela última vez. */

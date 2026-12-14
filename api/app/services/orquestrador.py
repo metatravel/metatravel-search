@@ -16,6 +16,7 @@ from app.adapters.base import BaseAdapter, ResultadoFonte
 from app.adapters.registry import fontes_ativas
 from app.schemas.busca import BuscaRequest
 from app.schemas.oferta import Oferta, Sentido
+from app.services.azul_pelo_mundo import estimar_ofertas_azul, marcar_internacional
 from app.services.cache import cache_get, cache_set
 from app.services.cash_enrichment import enriquecer_com_cash
 from app.services.valoracao import valorar_ofertas
@@ -25,7 +26,7 @@ logger = logging.getLogger(__name__)
 CACHE_TTL_S = 900
 # Versão do formato gravado no cache; mudar o formato = mudar a versão (evita
 # servir entrada antiga incompatível).
-_CACHE_VERSAO = "v6"  # v6: taxas_informadas (Livelo); v5: atualizado_em com fuso
+_CACHE_VERSAO = "v7"  # v7: estimativa Azul Pelo Mundo; v6: taxas_informadas (Livelo); v5: atualizado_em com fuso
 
 
 @dataclass
@@ -134,6 +135,11 @@ async def buscar_passagens(req: BuscaRequest, session: AsyncSession) -> Resultad
             logger.warning("[orquestrador] fonte %s respondeu parcialmente", adapter.nome)
             com_falha.append(adapter.nome)
         todas.extend(resultado.ofertas)
+
+    # Tarifa de parceiro da Azul estimada pela vaga saver de United/Copa no Aeroplan e
+    # no LifeMiles. Antes do filtro: o sinal vale mesmo quando só a Azul foi pedida.
+    todas.extend(estimar_ofertas_azul(todas))
+    marcar_internacional(todas)
 
     # Filtra por programas se o usuário especificou
     if req.programas:

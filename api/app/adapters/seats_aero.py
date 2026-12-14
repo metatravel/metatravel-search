@@ -73,6 +73,16 @@ SOURCE_SLUG_MAP: dict[str, str] = {
 _FONTES_SEM_TAXA: frozenset[str] = frozenset({"livelo"})
 
 
+def _cias_da_cabine(item: dict, prefix: str) -> Optional[list[str]]:
+    """Cias com vaga na cabine ("CM, UA" → ["CM", "UA"]); None quando a fonte não informa."""
+    bruto = item.get(f"{prefix}Airlines") or item.get(f"{prefix}AirlinesRaw")
+    if not isinstance(bruto, str):
+        return None
+    cias = [c.strip().upper() for c in bruto.split(",")]
+    cias = [c for c in cias if len(c) == 2 and c.isalnum()]
+    return sorted(set(cias)) or None
+
+
 def _taxas_informadas(slug: str, taxas_valor: object) -> bool:
     try:
         zero = Decimal(str(taxas_valor or 0)) == 0
@@ -604,6 +614,7 @@ class SeatsAeroAdapter(BaseAdapter):
                         taxas_informadas=_taxas_informadas(source_slug, taxas_valor),
                         link_reserva=item.get("URL") or _build_link_data(source_slug, origem, destino, date.fromisoformat(item["Date"]), consulta.cabine),
                         fonte=self.nome,
+                        cias_operadoras=_cias_da_cabine(item, prefix),
                         **oferta_kwargs,
                     )
                 )

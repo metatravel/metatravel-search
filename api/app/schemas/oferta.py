@@ -54,6 +54,18 @@ class Oferta(BaseModel):
 
     link_reserva: Optional[str] = None
     fonte: str
+    cias_operadoras: Optional[list[str]] = Field(
+        default=None,
+        description="Cias com vaga nesta cabine segundo a fonte (ex.: ['CM', 'UA']); None = a fonte não informou",
+    )
+    estimada: bool = Field(
+        default=False,
+        description="True: valor estimado (tarifa de parceiro da Azul), não visto pela fonte; o link leva à conferência",
+    )
+    internacional: bool = Field(
+        default=False,
+        description="True quando origem e destino ficam em países diferentes",
+    )
     atualizado_em: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),
         description="Quando a fonte viu esta disponibilidade pela última vez (não a hora da busca)",

@@ -21,14 +21,27 @@ export type ResultRow = {
   key: string; data_ida: string; atualizado_em: string;
   programa: string; origem: string; destino: string; sentido: "ida" | "volta";
   cabines: Partial<Record<string, CabineInfo>>;
+  /** Tarifa de parceiro da Azul estimada (Azul Pelo Mundo); fica numa linha própria. */
+  estimada?: boolean;
+  /** Cia parceira da estimativa (UA ou CM). */
+  cia_estimada?: string | null;
+  /** Origem e destino em países diferentes (mostra o link do Azul Pelo Mundo). */
+  internacional?: boolean;
 };
 
 export function groupOfertas(ofertas: Oferta[]): ResultRow[] {
   const map = new Map<string, ResultRow>();
   for (const o of ofertas) {
-    const key = `${o.sentido ?? "ida"}|${o.data_ida}|${o.programa}|${o.origem}|${o.destino}`;
+    const estimada = o.estimada === true;
+    // A estimada nunca se mistura com a disponibilidade real do mesmo programa (ex.: voos da própria Azul).
+    const key = `${o.sentido ?? "ida"}|${o.data_ida}|${o.programa}${estimada ? "~estimada" : ""}|${o.origem}|${o.destino}`;
     if (!map.has(key)) {
-      map.set(key, { key, data_ida: o.data_ida, atualizado_em: o.atualizado_em, programa: o.programa, origem: o.origem, destino: o.destino, sentido: o.sentido ?? "ida", cabines: {} });
+      map.set(key, {
+        key, data_ida: o.data_ida, atualizado_em: o.atualizado_em, programa: o.programa, origem: o.origem, destino: o.destino,
+        sentido: o.sentido ?? "ida", cabines: {}, estimada,
+        cia_estimada: estimada ? (o.cias_operadoras?.[0] ?? null) : null,
+        internacional: o.internacional === true,
+      });
     }
     const row = map.get(key)!;
     row.cabines[o.cabine] = {
@@ -44,6 +57,7 @@ export function groupOfertas(ofertas: Oferta[]): ResultRow[] {
       atualizado_em: o.atualizado_em,
     };
     if (o.atualizado_em > row.atualizado_em) row.atualizado_em = o.atualizado_em;
+    if (o.internacional === true) row.internacional = true;
   }
   return Array.from(map.values());
 }

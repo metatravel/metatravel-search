@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, ArrowLeftRight, ArrowRight, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight,
-  ChevronUp, Clock, ExternalLink, FileClock, Info, Plane, RotateCw, Search, SearchX, SlidersHorizontal, Table2, TriangleAlert, X,
+  ChevronUp, Clock, Earth, ExternalLink, FileClock, Info, Plane, RotateCw, Search, SearchX, SlidersHorizontal, Table2, TriangleAlert, X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -24,6 +24,7 @@ import type { Cotacoes } from "@/lib/cotacoes";
 import { dataISOValida, dataLocalISO } from "@/lib/datas";
 import { formatMilhas, formatRelativeTime } from "@/lib/formato";
 import { urlLogoIata } from "@/lib/logos";
+import { CIA_PARCEIRA, urlAzulPeloMundo } from "@/lib/azulPeloMundo";
 import { groupOfertas, type ResultRow } from "@/lib/ofertas";
 import { CABINE_LABELS, CABINES_ORDER, PROGRAM_IATA, PROGRAM_NAMES, type Cabine } from "@/lib/programas";
 import { cn } from "@/lib/utils";
@@ -419,6 +420,20 @@ function TripCard({
   );
 }
 
+// ─── SeloEstimada ─────────────────────────────────────────────────────────────
+
+/** Marca a linha do Azul Pelo Mundo: valor estimado, não visto pela fonte. */
+function SeloEstimada({ cia }: { cia?: string | null }) {
+  const parceira = cia ? CIA_PARCEIRA[cia] ?? cia : null;
+  const dica = `Tarifa de parceiro${parceira ? ` ${parceira}` : ""} estimada. Confira no Azul Pelo Mundo antes de cotar.`;
+  return (
+    <span title={dica} className="rounded-md bg-alerta-fundo px-1.5 py-0.5 text-[10px] font-bold text-alerta">
+      estimado{parceira ? ` · ${parceira}` : ""}
+      <span className="sr-only">. {dica}</span>
+    </span>
+  );
+}
+
 // ─── DetailModal ──────────────────────────────────────────────────────────────
 
 function DetailModal({
@@ -428,7 +443,8 @@ function DetailModal({
   /** Cabine aberta ao entrar (Melhor preço abre na cabine escolhida); sem ela, a primeira disponível. */
   cabineInicial?: string;
 }) {
-  const nome = PROGRAM_NAMES[row.programa] || row.programa;
+  const estimada = row.estimada === true;
+  const nome = estimada ? "Azul Pelo Mundo" : PROGRAM_NAMES[row.programa] || row.programa;
   const availableCabines = CABINES_ORDER.filter((c) => row.cabines[c]);
   const [activeCabine, setActiveCabine] = useState<string>(
     cabineInicial && row.cabines[cabineInicial] ? cabineInicial : availableCabines[0] || "economica",
@@ -441,16 +457,22 @@ function DetailModal({
   });
 
   useEffect(() => {
-    setLoadingTrips(true);
     setTrips([]);
+    // Estimativa não tem voo na fonte: o detalhe é a conferência no Azul Pelo Mundo.
+    if (estimada) { setLoadingTrips(false); return; }
+    setLoadingTrips(true);
     fetchTrips(row.origem, row.destino, row.data_ida, activeCabine, row.programa)
       .then(setTrips)
       .catch((err: unknown) => toast.error(mensagemErro(err, "Erro ao carregar voos.")))
       .finally(() => setLoadingTrips(false));
-  }, [row.origem, row.destino, row.data_ida, activeCabine, row.programa]);
+  }, [row.origem, row.destino, row.data_ida, activeCabine, row.programa, estimada]);
 
   const info = row.cabines[activeCabine];
   const bookingLink = trips.find((t) => t.link_reserva)?.link_reserva || info?.link_reserva || null;
+  const linkAzulPeloMundo = !estimada && row.internacional
+    ? urlAzulPeloMundo(row.origem, row.destino, row.data_ida, activeCabine)
+    : null;
+  const ciaEstimada = row.cia_estimada ? CIA_PARCEIRA[row.cia_estimada] ?? row.cia_estimada : "parceira";
 
   return (
     <Modal onClose={onClose} labelledBy="detalhe-titulo" className="flex max-h-[92vh] max-w-3xl flex-col overflow-hidden">
@@ -467,16 +489,29 @@ function DetailModal({
           <h2 id="detalhe-titulo" className="flex flex-wrap items-center gap-x-3 font-titulo text-3xl font-extrabold text-noite">
             {row.origem} <ArrowRight className="h-6 w-6 text-laranja" aria-hidden="true" /><span className="sr-only">→</span> {row.destino}
           </h2>
-          {bookingLink ? (
-            <a href={bookingLink} target="_blank" rel="noopener noreferrer"
-              className="mt-2 inline-flex items-center gap-1.5 text-sm font-semibold text-marca-viva hover:underline">
-              Reservar via <span className="font-extrabold">{nome}</span>
-              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-            </a>
-          ) : (
-            <p className="mt-2 text-sm font-semibold text-muted-foreground">via {nome}</p>
-          )}
-          <AvisoReserva programa={row.programa} />
+          <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5">
+            {estimada ? (
+              // O botão de conferência fica no corpo, junto da explicação da estimativa.
+              <p className="text-sm font-semibold text-muted-foreground">Tarifa estimada · {nome}</p>
+            ) : bookingLink ? (
+              <a href={bookingLink} target="_blank" rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-marca-viva hover:underline">
+                Reservar via <span className="font-extrabold">{nome}</span>
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
+            ) : (
+              <p className="text-sm font-semibold text-muted-foreground">via {nome}</p>
+            )}
+            {linkAzulPeloMundo && (
+              <a href={linkAzulPeloMundo} target="_blank" rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted-foreground hover:text-marca-viva hover:underline">
+                <Earth className="h-3.5 w-3.5" aria-hidden="true" />
+                Conferir parceiros no Azul Pelo Mundo
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
+            )}
+          </div>
+          {!estimada && <AvisoReserva programa={row.programa} />}
         </div>
         <div className="grid flex-shrink-0 grid-cols-4 border-y border-border text-center">
           {CABINES_ORDER.map((c) => {
@@ -500,7 +535,41 @@ function DetailModal({
           })}
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {loadingTrips ? (
+          {estimada && info ? (
+            <div className="space-y-4 px-6 py-6">
+              <p className="mt-aviso mt-aviso--alerta" role="note">
+                <TriangleAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Valor estimado, não visto pela fonte. Confira voo, pontos e taxa no Azul Pelo Mundo antes de cotar.
+                </span>
+              </p>
+              <div className="superficie space-y-4 p-5">
+                <div>
+                  <p className="font-titulo text-xl font-extrabold text-noite">≈ {formatMilhas(info.milhas)}</p>
+                  <p className="mt-0.5 text-sm text-muted-foreground">
+                    Tarifa de parceiro {ciaEstimada} na econômica, mais taxas
+                  </p>
+                  {info.custo_total_brl != null && (
+                    <p className="mt-0.5 text-sm">Total: <TotalBrl info={info} cotacoes={cotacoes} /></p>
+                  )}
+                </div>
+                <p className="text-sm leading-relaxed text-muted-foreground">
+                  Como estimamos: o Aeroplan ou o LifeMiles mostram vaga saver em voo {ciaEstimada} nesta data.
+                  Nesses casos o Azul Pelo Mundo costuma vender a tarifa de parceiro por cerca desse valor.
+                  Sem essa vaga, o preço lá é bem maior.
+                </p>
+                {info.link_reserva ? (
+                  <Button asChild className="w-full">
+                    <a href={info.link_reserva} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink className="h-4 w-4" /> Conferir no Azul Pelo Mundo
+                    </a>
+                  </Button>
+                ) : (
+                  <Button variant="outline" className="w-full" disabled>Link indisponível</Button>
+                )}
+              </div>
+            </div>
+          ) : loadingTrips ? (
             <div aria-busy="true">
               <span className="sr-only" role="status">Carregando voos…</span>
               <div className="divide-y divide-border px-6" aria-hidden="true">
@@ -736,6 +805,8 @@ const Busca = () => {
 
   // Rows
   const rows = useMemo(() => resultado ? groupOfertas(resultado.ofertas) : [], [resultado]);
+  // Disponibilidade vista pela fonte (sem as estimativas do Azul Pelo Mundo): base do Melhor preço e do detalhe.
+  const rowsReais = useMemo(() => rows.filter((r) => !r.estimada), [rows]);
 
   const maxPontosData = useMemo(() => {
     let max = 0;
@@ -767,6 +838,8 @@ const Busca = () => {
     }
     return r;
   }, [rows, filterProgramas, filterMaxPontos, filterDias, tableSearch]);
+
+  const filtradasReais = useMemo(() => filtered.filter((r) => !r.estimada), [filtered]);
 
   const sorted = useMemo(() => {
     const dir = sortDir === "asc" ? 1 : -1;
@@ -1451,12 +1524,12 @@ const Busca = () => {
 
           <AvisoEstimativa className="px-1" />
 
-          {visao === "melhor_preco" && rows.length > 0 ? (
+          {visao === "melhor_preco" && rowsReais.length > 0 ? (
             // Mesmo com os filtros zerando tudo, o calendário mostra as datas como "fora dos filtros".
             <MelhorPreco
               resultado={resultado}
-              todas={rows}
-              filtradas={filtered}
+              todas={rowsReais}
+              filtradas={filtradasReais}
               maxPontos={filterMaxPontos}
               cotacoes={cotacoes}
               onSelecionar={abrirDetalhe}
@@ -1520,7 +1593,7 @@ const Busca = () => {
                     </thead>
                     <tbody>
                       {paginated.map((row) => {
-                        const nome = PROGRAM_NAMES[row.programa] || row.programa;
+                        const nome = row.estimada ? "Azul Pelo Mundo" : PROGRAM_NAMES[row.programa] || row.programa;
                         return (
                           <tr key={row.key} className="linha">
                             <td className="whitespace-nowrap font-semibold text-foreground">
@@ -1533,6 +1606,7 @@ const Busca = () => {
                               <span className="flex items-center gap-2.5 whitespace-nowrap font-semibold text-foreground">
                                 <AirlineLogo programa={row.programa} moldura />
                                 {nome}
+                                {row.estimada && <SeloEstimada cia={row.cia_estimada} />}
                               </span>
                             </td>
                             <td className="whitespace-nowrap">
@@ -1560,14 +1634,15 @@ const Busca = () => {
                                   {info ? (
                                     <div className="inline-flex flex-col items-start gap-1">
                                       {info.link_reserva ? (
-                                        <a href={info.link_reserva} target="_blank" rel="noopener noreferrer" className="rounded-[9px]">
+                                        <a href={info.link_reserva} target="_blank" rel="noopener noreferrer" className="rounded-[9px]"
+                                          aria-label={row.estimada ? `Cerca de ${info.milhas.toLocaleString("pt-BR")} pontos, valor estimado: conferir no Azul Pelo Mundo` : undefined}>
                                           <span className={cn(classePts, "cursor-pointer transition-[filter] hover:brightness-110")}>
-                                            {info.milhas.toLocaleString("pt-BR")} pts
+                                            {row.estimada && "≈ "}{info.milhas.toLocaleString("pt-BR")} pts
                                           </span>
                                         </a>
                                       ) : (
                                         <span className={classePts}>
-                                          {info.milhas.toLocaleString("pt-BR")} pts
+                                          {row.estimada && "≈ "}{info.milhas.toLocaleString("pt-BR")} pts
                                         </span>
                                       )}
                                       {info.custo_total_brl != null && (
@@ -1623,7 +1698,7 @@ const Busca = () => {
       )}
 
       {selectedRow && (
-        <DetailModal row={selectedRow} onClose={() => setSelectedRow(null)} allRows={rows} cotacoes={cotacoes} cabineInicial={cabineModal} />
+        <DetailModal row={selectedRow} onClose={() => setSelectedRow(null)} allRows={rowsReais} cotacoes={cotacoes} cabineInicial={cabineModal} />
       )}
     </>
   );
