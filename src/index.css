@@ -167,6 +167,8 @@
   .mt-item:hover { background: oklch(0.459 0.212 307.5 / 9%); color: var(--marca); transform: translateX(2px); }
   .mt-item[aria-current="page"] { background: var(--grad-marca); color: oklch(1 0 0); box-shadow: var(--relevo-cor); }
   .mt-item[aria-current="page"]:hover { transform: none; }
+  .mt-item--eco { min-height: 40px; font-size: 13.5px; font-weight: 600; }
+  .mt-item--eco .mt-eco-seta { width: 14px; height: 14px; opacity: 0.45; }
 
   /* ---------- barra superior ---------- */
   .mt-top {

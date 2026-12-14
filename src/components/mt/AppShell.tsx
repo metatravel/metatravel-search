@@ -1,10 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { Compass, History, Home, LogIn, LogOut, Search, Settings2, UserPlus, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Compass, History, Home, LogIn, LogOut, Search, Settings2, UserPlus, type LucideIcon } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { useCotacoes } from "@/lib/cotacoes";
-import { LOGOTIPO, MARCA } from "./marca";
+import { ICONES_ECOSSISTEMA, LOGOTIPO, MARCA } from "./marca";
 
 type ItemMenu = { to: string; rotulo: string; curto: string; icone: LucideIcon; exato?: boolean; quando: "sempre" | "logado" | "admin" };
 
@@ -15,6 +15,13 @@ const MENU: ItemMenu[] = [
   { to: "/explorar", rotulo: "Explorar", curto: "Explorar", icone: Compass, quando: "logado" },
   { to: "/historico", rotulo: "Minhas Buscas", curto: "Buscas", icone: History, quando: "logado" },
   { to: "/admin", rotulo: "Administração", curto: "Admin", icone: Settings2, quando: "admin" },
+];
+
+// Outros produtos MetaTravel; abrem em nova aba para não perder a busca em andamento.
+const ECOSSISTEMA = [
+  { nome: "MetaTravel Portal", curto: "Portal", url: "https://metatravel.com.br/", icone: ICONES_ECOSSISTEMA.portal },
+  { nome: "MetaTravel Agência", curto: "Agência", url: "https://agency.metatravel.com.br/", icone: ICONES_ECOSSISTEMA.agencia },
+  { nome: "MetaTravel Seguros", curto: "Seguros", url: "https://seguros.metatravel.com.br/", icone: ICONES_ECOSSISTEMA.seguros },
 ];
 
 const LEMAS: Record<string, string> = {
@@ -109,6 +116,29 @@ export function AppShell({ children }: { children: ReactNode }) {
             </NavLink>
           ))}
         </nav>
+        <nav className="mt-3 border-t border-border pt-3" aria-label="Ecossistema MetaTravel">
+          <p className="mb-1 hidden px-3.5 text-[10.5px] font-extrabold uppercase tracking-[0.16em] text-muted-foreground xl:block" aria-hidden="true">
+            Ecossistema
+          </p>
+          <ul className="flex flex-col gap-0.5">
+            {ECOSSISTEMA.map((p) => (
+              <li key={p.url}>
+                <a
+                  href={p.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="mt-item mt-item--eco"
+                  title={p.nome}
+                  aria-label={`${p.nome} (abre em nova aba)`}
+                >
+                  <img src={p.icone} alt="" width={24} height={24} className="h-6 w-6 shrink-0 object-contain" />
+                  <span className="min-w-0 flex-1 truncate">{p.nome}</span>
+                  <ArrowUpRight aria-hidden="true" className="mt-eco-seta hidden xl:block" />
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
       </aside>
 
       <div className="min-w-0 px-3 pb-28 pt-3 lg:pb-8 lg:pl-[116px] lg:pr-5 lg:pt-5 xl:pl-[304px]">
@@ -157,6 +187,27 @@ export function AppShell({ children }: { children: ReactNode }) {
           <p className="text-xs text-muted-foreground sm:text-right sm:text-sm">
             © {new Date().getFullYear()} MetaTravel. Todos os direitos reservados.
           </p>
+          {/* Abaixo de 1024px não há menu lateral: o ecossistema aparece aqui. */}
+          <nav className="w-full border-t border-border pt-3 sm:col-span-2 lg:hidden" aria-label="Ecossistema MetaTravel (celular)">
+            <p className="text-[10.5px] font-extrabold uppercase tracking-[0.16em] text-muted-foreground" aria-hidden="true">Ecossistema</p>
+            <ul className="mt-2 flex flex-wrap gap-2">
+              {ECOSSISTEMA.map((p) => (
+                <li key={p.url}>
+                  <a
+                    href={p.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-card px-3 text-sm font-semibold text-noite shadow-relevo transition-colors hover:text-marca"
+                    aria-label={`${p.nome} (abre em nova aba)`}
+                  >
+                    <img src={p.icone} alt="" width={20} height={20} className="h-5 w-5 shrink-0 object-contain" />
+                    {p.curto}
+                    <ArrowUpRight aria-hidden="true" className="h-3.5 w-3.5 opacity-50" />
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
         </footer>
       </div>
 
