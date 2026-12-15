@@ -195,7 +195,16 @@ function Destaque({ resultado, onConferir, nomeHub }: {
   const melhorJanela = resultado.melhor_direto;
   const variasOrigens = resultado.origens.length > 1;
   const algumaMaisBarata = resultado.combinacoes.some((c) => c.economia_brl != null && c.economia_brl > 0);
-  const semTaxa = (combo && !combo.taxas_informadas) || (direto && direto.taxas_informadas === false);
+  const comboSemTaxa = !!combo && !combo.taxas_informadas;
+  const diretoSemTaxa = !!direto && direto.taxas_informadas === false;
+  // Sem taxa na combinação, a economia real tende a ser menor; sem taxa no direto, maior.
+  const avisoTaxa = comboSemTaxa && diretoSemTaxa
+    ? "Nenhum dos lados inclui todas as taxas (o programa não informa): a diferença real pode mudar."
+    : comboSemTaxa
+      ? "A combinação não inclui a taxa de um trecho (o programa não informa): a economia real pode ser menor."
+      : diretoSemTaxa
+        ? "O direto não inclui a taxa (o programa não informa): a economia real pode ser maior."
+        : null;
   // Direto de outro dia ainda mais barato que a melhor combinação: avisa com as datas.
   const janelaMaisBarata = combo && combo.custo_total_brl != null && melhorJanela?.custo_total_brl != null
     && melhorJanela.data_ida !== combo.data_ida && melhorJanela.custo_total_brl < combo.custo_total_brl
@@ -301,11 +310,7 @@ function Destaque({ resultado, onConferir, nomeHub }: {
       >
         <div className="min-w-0">
           {conclusao}
-          {semTaxa && (
-            <p className="mt-1 text-xs text-muted-foreground">
-              Um dos lados não inclui a taxa (o programa não informa): a diferença real pode ser menor.
-            </p>
-          )}
+          {avisoTaxa && <p className="mt-1 text-xs text-muted-foreground">{avisoTaxa}</p>}
         </div>
         {combo && (
           <button type="button" className="botao botao--p shrink-0 self-start sm:self-auto" onClick={() => onConferir(combo)}>

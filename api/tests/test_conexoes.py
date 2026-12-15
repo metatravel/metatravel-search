@@ -519,3 +519,12 @@ def test_combinar_ignora_rotas_e_datas_fora_do_pedido():
     direto, melhor, (combo,) = csvc.combinar(ofertas, req, ["DFW"])
     assert combo.custo_total_brl == Decimal("200")
     assert [o.custo_total_brl for o in direto] == [Decimal("100")] and melhor.origem == "GRU"
+
+
+def test_cors_expoe_retry_after_para_a_tela_distinguir_cota_de_limite():
+    from fastapi.testclient import TestClient
+
+    import index
+
+    r = TestClient(index.app).get("/api/health", headers={"Origin": "http://localhost:5173"})
+    assert "retry-after" in r.headers.get("access-control-expose-headers", "").lower()

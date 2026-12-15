@@ -31,6 +31,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # A tela distingue cota esgotada (com Retry-After) do limite por minuto (sem).
+    expose_headers=["Retry-After"],
 )
 app.add_middleware(RateLimitMiddleware)
 
