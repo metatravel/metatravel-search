@@ -4,7 +4,7 @@ import {
   CHAVE_FORM_CONEXOES, FORM_CONEXOES_VAZIO,
   chegadaDoVoo, classificarConexao, compararComDireto, descreverEspera, formatarDuracao, gravarFormConexoes,
   lerFormConexoes, melhorCombinacao, minutosDeConexao, momentoLocal, montarRequestConexoes, paresViaveis,
-  partidaDoVoo, resumoVoo, separarPorPreco, validarConexoes,
+  alternativaDiaSeguinte, partidaDoVoo, resumoVoo, separarPorPreco, validarConexoes,
   type FormConexoes,
 } from "@/lib/conexoes";
 
@@ -364,5 +364,34 @@ describe("separarPorPreco e pares sem repetição", () => {
     expect(pares).toHaveLength(1);
     expect(pares[0].trecho1.id).toBe("b");
     expect(pares[0].minutos).toBe(255);
+  });
+});
+
+
+describe("alternativaDiaSeguinte", () => {
+  const of = (p: Partial<Oferta>): Oferta => ({
+    origem: "GRU", destino: "JFK", data_ida: "2027-02-10", data_volta: null, cia_aerea: "AA", cabine: "economica", paradas: 0,
+    duracao_minutos: null, programa: "smiles", milhas: 71000, taxas_moeda: "BRL", taxas_valor: 0, taxas_brl: 0,
+    cotacao_milheiro_brl: 16.5, custo_total_brl: 1171.5, link_reserva: null, fonte: "seats_aero", atualizado_em: "",
+    preco_cash_brl: null, preco_cash_moeda: null, valor_milha_brl: null, valor_milheiro_brl: null, economia_brl: null,
+    economia_percentual: null, qualidade_resgate: null, sentido: "ida", ...p,
+  });
+  const combo = (dias: number, total: number, p: Partial<Oferta> = {}): Combinacao => ({
+    hub: "JFK", data_ida: "2027-02-10", dias_conexao: dias, trecho1: of(p),
+    trecho2: of({ origem: "JFK", destino: "LAX", data_ida: `2027-02-1${dias}`, programa: "avios_qatar", milhas: 16000 }),
+    custo_total_brl: total, taxas_informadas: true, direto_mesmo_dia_brl: null, economia_brl: null, economia_percentual: null,
+  });
+
+  it("acha a mesma ida com o 2º voo mais dias depois, a mais barata", () => {
+    const atual = combo(0, 2169.9);
+    const d1 = combo(1, 2343), d2 = combo(2, 2300);
+    expect(alternativaDiaSeguinte(atual, [atual, d1, d2])).toBe(d2);
+  });
+
+  it("ignora outro programa ou pontos no trecho 1, outro hub e dias anteriores", () => {
+    const atual = combo(1, 2000);
+    const outros = [combo(0, 1000), combo(2, 2100, { programa: "latam_pass" }), combo(2, 2100, { milhas: 80000 }),
+      { ...combo(2, 2100), hub: "MIA" }];
+    expect(alternativaDiaSeguinte(atual, outros)).toBeNull();
   });
 });

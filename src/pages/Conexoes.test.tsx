@@ -45,6 +45,12 @@ const COMBINACAO: Combinacao = {
   custo_total_brl: 2350, taxas_informadas: true, direto_mesmo_dia_brl: 4100, economia_brl: 1750, economia_percentual: 42.7,
 };
 
+// Mesma ida do COMBINACAO, com o 2º voo no mesmo dia (mais barato, mas o 1º chega de madrugada do dia seguinte).
+const MESMO_DIA: Combinacao = {
+  ...COMBINACAO, dias_conexao: 0, trecho2: { ...COMBINACAO.trecho2, data_ida: IDA }, custo_total_brl: 2300,
+  economia_brl: 1800, economia_percentual: 43.9,
+};
+
 function resposta(p: Partial<ConexoesResponse> = {}): ConexoesResponse {
   return {
     origens: ["GRU"], destino: "LAX", data_ida: IDA, data_fim: IDA, cabine: "economica", dias_conexao: 1,
@@ -172,6 +178,22 @@ describe("Conexoes (página)", () => {
     expect(await screen.findByText(/Um dos trechos não tem mais voo pelo preço desta combinação/)).toBeInTheDocument();
     expect(screen.getByText(/Nenhum voo pelo preço da combinação/)).toBeInTheDocument();
     expect(screen.queryByText("Boa")).not.toBeInTheDocument();
+  });
+
+  it("passo 3: sem par viável no mesmo dia, oferece a mesma ida com o 2º voo no dia seguinte", async () => {
+    m.buscarConexoes.mockResolvedValue(resposta({ combinacoes: [MESMO_DIA, COMBINACAO] }));
+    abrir();
+    fireEvent.click(screen.getByRole("button", { name: /Comparar/ }));
+    m.fetchTrips.mockImplementation(async (origem: string, _d: string, data: string) => (origem === "GRU"
+      ? [voo("LA1", "GRU", "DFW", [IDA, "22:00"], [DIA_SEGUINTE, "05:00"])]
+      : [voo("AA9", "DFW", "LAX", [data, "11:00"], [data, "12:20"], 12500)]));
+    fireEvent.click((await screen.findAllByRole("button", { name: /Conferir horários/ }))[0]);
+    const botao = await screen.findByRole("button", { name: /Conferir com o 2º voo em/ });
+    expect(screen.queryByText("Boa")).not.toBeInTheDocument();
+    fireEvent.click(botao);
+    expect(await screen.findByText("6h de espera")).toBeInTheDocument();
+    expect(m.fetchTrips).toHaveBeenCalledWith("DFW", "LAX", DIA_SEGUINTE, "economica", "aadvantage", expect.any(AbortSignal));
+    expect(screen.queryByRole("button", { name: /Conferir com o 2º voo em/ })).not.toBeInTheDocument();
   });
 
   it("cota esgotada (429): mostra a mensagem do backend e permite tentar de novo", async () => {

@@ -305,6 +305,24 @@ function primeiroVoo(t: Trip): string {
   return t.segmentos[0]?.numero_voo ?? t.id;
 }
 
+/**
+ * Mesma ida (hub, data, programa e pontos do trecho 1) com o 2º voo mais dias depois, a mais
+ * barata. Voo noturno para os EUA chega no dia seguinte: sem par viável no mesmo dia, é a
+ * alternativa natural para o agente conferir.
+ */
+export function alternativaDiaSeguinte(atual: Combinacao, combinacoes: Combinacao[]): Combinacao | null {
+  let melhor: Combinacao | null = null;
+  for (const c of combinacoes) {
+    if (c.hub !== atual.hub || c.data_ida !== atual.data_ida || c.dias_conexao <= atual.dias_conexao) continue;
+    if (c.trecho1.programa !== atual.trecho1.programa || c.trecho1.milhas !== atual.trecho1.milhas) continue;
+    if (c.trecho1.origem !== atual.trecho1.origem) continue;
+    const total = c.custo_total_brl ?? Number.POSITIVE_INFINITY;
+    const totalMelhor = melhor?.custo_total_brl ?? Number.POSITIVE_INFINITY;
+    if (!melhor || total < totalMelhor || (total === totalMelhor && c.dias_conexao < melhor.dias_conexao)) melhor = c;
+  }
+  return melhor;
+}
+
 export function paresViaveis(tripsTrecho1: Trip[], tripsTrecho2: Trip[]): ParConexao[] {
   const pares: ParConexao[] = [];
   // Itinerários diferentes que chegam no mesmo voo ao hub viram um par só (o de menos pontos).

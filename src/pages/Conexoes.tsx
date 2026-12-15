@@ -17,7 +17,7 @@ import {
 } from "@/lib/api";
 import {
   FORM_CONEXOES_VAZIO, MAX_DIAS_JANELA, MAX_HUBS, MAX_ORIGENS_CONEXAO, OPCOES_DIAS_CONEXAO, ROTULO_CLASSE,
-  armazenamentoLocal, descreverEspera, separarPorPreco, fimMaximoJanela, gravarFormConexoes, lerFormConexoes,
+  alternativaDiaSeguinte, armazenamentoLocal, descreverEspera, separarPorPreco, fimMaximoJanela, gravarFormConexoes, lerFormConexoes,
   melhorCombinacao, montarRequestConexoes, paresViaveis, resumoVoo, validarConexoes,
   type ClasseConexao, type FormConexoes, type ModoHubs, type ParConexao,
 } from "@/lib/conexoes";
@@ -736,8 +736,10 @@ function ListaPares({ pares }: { pares: ParConexao[] }) {
   );
 }
 
-function PassoHorarios({ combinacao, cabine, destino, nomeHub }: {
+function PassoHorarios({ combinacao, cabine, destino, nomeHub, alternativa, onAlternativa }: {
   combinacao: Combinacao; cabine: string; destino: string; nomeHub: (iata: string) => string;
+  /** Mesma ida com o 2º voo mais dias depois (oferecida quando nenhum par serve). */
+  alternativa: Combinacao | null; onAlternativa: (c: Combinacao) => void;
 }) {
   const [trecho1, setTrecho1] = useState<EstadoTrecho>({ status: "carregando" });
   const [trecho2, setTrecho2] = useState<EstadoTrecho>({ status: "carregando" });
@@ -837,7 +839,22 @@ function PassoHorarios({ combinacao, cabine, destino, nomeHub }: {
               Sem voos detalhados em um dos trechos: confira os horários no site de cada programa.
             </p>
           ) : (
-            <ListaPares pares={pares} />
+            <>
+              <ListaPares pares={pares} />
+              {alternativa && !pares.some((p) => p.classe === "ok" || p.classe === "apertada") && (
+                <div className="mt-4 flex flex-col items-start gap-2 rounded-2xl bg-lavanda/60 p-4 text-sm text-noite">
+                  <p>
+                    O 1º voo chega tarde demais para o 2º neste dia. A mesma ida com o 2º voo em{" "}
+                    <strong>{formatDataCurta(alternativa.trecho2.data_ida)}</strong> sai por{" "}
+                    <strong>{formatBRL(alternativa.custo_total_brl)}</strong>
+                    {!alternativa.taxas_informadas && " + taxas"}.
+                  </p>
+                  <button type="button" className="botao botao--p" onClick={() => onAlternativa(alternativa)}>
+                    <Clock aria-hidden="true" /> Conferir com o 2º voo em {formatDataCurta(alternativa.trecho2.data_ida)}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       </section>
@@ -962,7 +979,9 @@ const Conexoes = () => {
 
   const conferir = (c: Combinacao) => {
     setEscolhida(c);
-    setPasso(3);
+    // Já no passo 3 (alternativa do dia seguinte): leva o foco de volta ao título do passo.
+    if (passo === 3) tituloPassoRef.current?.focus();
+    else setPasso(3);
   };
 
   const liberado = (n: Passo) => n === 1 || (n === 2 && estado !== "ocioso") || (n === 3 && !!escolhida && estado === "resultado");
@@ -1302,6 +1321,8 @@ const Conexoes = () => {
             cabine={resultado.cabine}
             destino={resultado.destino}
             nomeHub={nomeHub}
+            alternativa={alternativaDiaSeguinte(escolhida, resultado.combinacoes)}
+            onAlternativa={conferir}
           />
           <RodapePassos>
             <button type="button" className="botao botao--claro" onClick={() => setPasso(2)}>
