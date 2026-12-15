@@ -1222,9 +1222,10 @@ const Conexoes = () => {
                 <div className="mt-aviso">
                   <Info className="mt-0.5 h-4 w-4 shrink-0 text-marca-viva" aria-hidden="true" />
                   <p>
-                    {resultado.antigas_descartadas} oferta{resultado.antigas_descartadas !== 1 ? "s" : ""} que a fonte não
-                    vê há mais de 14 dias ficar{resultado.antigas_descartadas !== 1 ? "am" : "ou"} fora da comparação:
-                    com bilhetes separados, dado antigo vira prejuízo. Confira essas rotas direto no site do programa.
+                    {resultado.antigas_descartadas} oferta{resultado.antigas_descartadas !== 1 ? "s" : ""} sem confirmação
+                    recente da fonte (não vista{resultado.antigas_descartadas !== 1 ? "s" : ""} nos últimos 14 dias ou sem data)
+                    ficar{resultado.antigas_descartadas !== 1 ? "am" : "ou"} fora da comparação: com bilhetes separados, dado
+                    antigo vira prejuízo. Confira essas rotas direto no site do programa.
                   </p>
                 </div>
               )}

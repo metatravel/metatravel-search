@@ -283,7 +283,8 @@ def no_periodo_sem_repetidas(ofertas: list[Oferta], inicio: date, fim: date) -> 
     """
     Descarta ofertas com data fora de [inicio, fim] e repetidas entre chamadas
     (mesmo programa, rota, data, cabine, milhas e taxas); entre repetidas, fica
-    a vista mais recentemente pela fonte.
+    a vista mais recentemente pela fonte. Repetida sem data da fonte (atualizado_em é a
+    hora da busca) nunca substitui uma com data conhecida.
     """
     unicas: dict[tuple, Oferta] = {}
     for o in ofertas:
@@ -291,7 +292,7 @@ def no_periodo_sem_repetidas(ofertas: list[Oferta], inicio: date, fim: date) -> 
             continue
         chave = (o.programa, o.origem, o.destino, o.data_ida, o.cabine, o.milhas, o.taxas_valor, o.taxas_moeda)
         atual = unicas.get(chave)
-        if atual is None or o.atualizado_em > atual.atualizado_em:
+        if atual is None or (o.visto_conhecido, o.atualizado_em) > (atual.visto_conhecido, atual.atualizado_em):
             unicas[chave] = o
     return list(unicas.values())
 

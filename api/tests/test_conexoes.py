@@ -572,3 +572,16 @@ def test_oferta_sem_data_da_fonte_fica_fora():
     sem_data.visto_conhecido = False
     ficam, fora = csvc.separar_antigas([_t1(), sem_data])
     assert len(ficam) == 1 and fora == 1
+
+
+def test_repetida_sem_data_nao_substitui_a_com_data_conhecida():
+    from datetime import datetime, timezone
+    com_data = _t1()
+    com_data.atualizado_em = datetime.now(timezone.utc) - timedelta(days=2)
+    sem_data = _t1()  # mesma oferta; atualizado_em = agora (hora da busca)
+    sem_data.visto_conhecido = False
+    for ordem in ([com_data, sem_data], [sem_data, com_data]):
+        (unica,) = exp.no_periodo_sem_repetidas(list(ordem), D0, D0)
+        assert unica is com_data
+    ficam, fora = csvc.separar_antigas(exp.no_periodo_sem_repetidas([sem_data, com_data], D0, D0))
+    assert ficam == [com_data] and fora == 0
