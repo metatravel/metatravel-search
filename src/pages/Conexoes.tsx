@@ -17,7 +17,7 @@ import {
 } from "@/lib/api";
 import {
   FORM_CONEXOES_VAZIO, MAX_DIAS_JANELA, MAX_HUBS, MAX_ORIGENS_CONEXAO, OPCOES_DIAS_CONEXAO, ROTULO_CLASSE,
-  armazenamentoLocal, descreverEspera, fimMaximoJanela, gravarFormConexoes, lerFormConexoes,
+  armazenamentoLocal, descreverEspera, separarPorPreco, fimMaximoJanela, gravarFormConexoes, lerFormConexoes,
   melhorCombinacao, montarRequestConexoes, paresViaveis, resumoVoo, validarConexoes,
   type ClasseConexao, type FormConexoes, type ModoHubs, type ParConexao,
 } from "@/lib/conexoes";
@@ -621,10 +621,32 @@ function SecaoTrecho({ numero, oferta, estado, cabine, onTentarNovamente }: {
             A fonte não trouxe os voos deste trecho. Confira no site do programa ou na Busca.
           </p>
         ) : (
-          <ListaVoos trips={estado.trips} />
+          <VoosDoTrecho trips={estado.trips} milhas={oferta.milhas} />
         )}
       </div>
     </section>
+  );
+}
+
+/** Voos pelo preço da combinação primeiro; os mais caros ficam recolhidos. */
+function VoosDoTrecho({ trips, milhas }: { trips: Trip[]; milhas: number }) {
+  const [verOutros, setVerOutros] = useState(false);
+  const { noPreco, outros } = separarPorPreco(trips, milhas);
+  return (
+    <>
+      <p className="pt-3 text-xs font-semibold text-muted-foreground">
+        {noPreco.length} voo{noPreco.length !== 1 ? "s" : ""} pelo preço da combinação
+      </p>
+      <ListaVoos trips={noPreco} />
+      {outros.length > 0 && (
+        <div className="border-t border-border pt-3">
+          <button type="button" aria-expanded={verOutros} className="botao botao--claro botao--p" onClick={() => setVerOutros((v) => !v)}>
+            {verOutros ? "Ocultar voos mais caros" : `Ver ${outros.length} voo${outros.length !== 1 ? "s" : ""} com mais pontos`}
+          </button>
+          {verOutros && <ListaVoos trips={outros} />}
+        </div>
+      )}
+    </>
   );
 }
 
@@ -728,8 +750,14 @@ function PassoHorarios({ combinacao, cabine, destino, nomeHub }: {
 
   const tentarNovamente = () => setTentativa((n) => n + 1);
   const pares = useMemo(
-    () => (trecho1.status === "ok" && trecho2.status === "ok" ? paresViaveis(trecho1.trips, trecho2.trips) : []),
-    [trecho1, trecho2],
+    () => (trecho1.status === "ok" && trecho2.status === "ok"
+      // Só os voos que custam o que a combinação somou; os mais caros não entram nos pares.
+      ? paresViaveis(
+        separarPorPreco(trecho1.trips, combinacao.trecho1.milhas).noPreco,
+        separarPorPreco(trecho2.trips, combinacao.trecho2.milhas).noPreco,
+      )
+      : []),
+    [trecho1, trecho2, combinacao],
   );
   const c = combinacao;
 
@@ -1165,6 +1193,16 @@ const Conexoes = () => {
                 <div className="mt-aviso">
                   <Info className="mt-0.5 h-4 w-4 shrink-0 text-marca-viva" aria-hidden="true" />
                   <p>A fonte trouxe mais resultados do que conseguimos ler: algumas combinações podem faltar. Reduza a janela de datas ou a lista de hubs.</p>
+                </div>
+              )}
+              {resultado.antigas_descartadas > 0 && (
+                <div className="mt-aviso">
+                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-marca-viva" aria-hidden="true" />
+                  <p>
+                    {resultado.antigas_descartadas} oferta{resultado.antigas_descartadas !== 1 ? "s" : ""} que a fonte não
+                    vê há mais de 14 dias ficar{resultado.antigas_descartadas !== 1 ? "am" : "ou"} fora da comparação:
+                    com bilhetes separados, dado antigo vira prejuízo. Confira essas rotas direto no site do programa.
+                  </p>
                 </div>
               )}
               {resultado.fontes_com_falha.length > 0 && (

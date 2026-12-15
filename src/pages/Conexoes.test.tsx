@@ -50,7 +50,7 @@ function resposta(p: Partial<ConexoesResponse> = {}): ConexoesResponse {
     origens: ["GRU"], destino: "LAX", data_ida: IDA, data_fim: IDA, cabine: "economica", dias_conexao: 1,
     hubs: [{ iata: "DFW", cidade: "Dallas", pais: "Estados Unidos" }],
     direto_por_data: [oferta({})], melhor_direto: oferta({}), combinacoes: [COMBINACAO],
-    fontes_com_falha: [], cache_hit: false, cota_restante: 900, truncado: false, ...p,
+    fontes_com_falha: [], cache_hit: false, cota_restante: 900, truncado: false, antigas_descartadas: 0, ...p,
   };
 }
 
@@ -150,6 +150,13 @@ describe("Conexoes (página)", () => {
     expect(await screen.findByText("Nenhuma combinação encontrada")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Ajustar datas e hubs/ }));
     expect(passoAtual()).toHaveTextContent("Rota");
+  });
+
+  it("avisa quantas ofertas antigas ficaram fora da comparação", async () => {
+    m.buscarConexoes.mockResolvedValue(resposta({ antigas_descartadas: 3 }));
+    abrir();
+    fireEvent.click(screen.getByRole("button", { name: /Comparar/ }));
+    expect(await screen.findByText(/3 ofertas que a fonte não vê há mais de 14 dias ficaram fora/)).toBeInTheDocument();
   });
 
   it("cota esgotada (429): mostra a mensagem do backend e permite tentar de novo", async () => {

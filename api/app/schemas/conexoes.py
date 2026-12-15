@@ -146,6 +146,10 @@ class ConexoesResponse(BaseModel):
         default=False,
         description="True se alguma chamada à fonte tinha mais resultados do que o limite: pode faltar combinação",
     )
+    antigas_descartadas: int = Field(
+        default=0,
+        description="Ofertas que a fonte não vê há mais de 14 dias, deixadas fora da comparação",
+    )
     cache_hit: bool = False
     cota_restante: Optional[int] = Field(
         default=None, description="Último X-RateLimit-Remaining conhecido da fonte; null se desconhecido",

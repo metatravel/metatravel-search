@@ -671,6 +671,8 @@ export interface ConexoesResponse {
   cota_restante: number | null;
   /** A fonte devolveu mais do que foi possível ler: algumas combinações podem faltar. */
   truncado: boolean;
+  /** Ofertas que a fonte não vê há mais de 14 dias, deixadas fora da comparação. */
+  antigas_descartadas: number;
 }
 
 /** Decimais chegam como texto ("2350.00"); ofertas passam pelo mesmo normalizador da busca. */
@@ -697,6 +699,7 @@ export function normalizarConexoes(bruta: unknown): ConexoesResponse {
     fontes_com_falha: lista(d.fontes_com_falha) as string[],
     cota_restante: paraNumero(d.cota_restante),
     truncado: d.truncado === true,
+    antigas_descartadas: paraNumero(d.antigas_descartadas) ?? 0,
   };
 }
 

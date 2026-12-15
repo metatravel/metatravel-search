@@ -4,7 +4,7 @@ import {
   CHAVE_FORM_CONEXOES, FORM_CONEXOES_VAZIO,
   chegadaDoVoo, classificarConexao, compararComDireto, descreverEspera, formatarDuracao, gravarFormConexoes,
   lerFormConexoes, melhorCombinacao, minutosDeConexao, momentoLocal, montarRequestConexoes, paresViaveis,
-  partidaDoVoo, resumoVoo, validarConexoes,
+  partidaDoVoo, resumoVoo, separarPorPreco, validarConexoes,
   type FormConexoes,
 } from "@/lib/conexoes";
 
@@ -329,5 +329,40 @@ describe("último formulário (localStorage)", () => {
     expect(lido?.modoHubs).toBe("auto");
     expect(lido?.origens).toEqual(["VCP"]);
     expect(lido?.destino).toBe("");
+  });
+});
+
+describe("separarPorPreco e pares sem repetição", () => {
+  const trip = (id: string, milhas: number, voos: [string, string, string, string, string][]): Trip => ({
+    id, origem: voos[0][1], destino: voos[voos.length - 1][2], data: "2027-02-11", cabine: "economica", milhas,
+    taxas_valor: 0, taxas_moeda: "BRL", paradas: voos.length - 1, duracao_minutos: null, link_reserva: null,
+    segmentos: voos.map(([numero, origem, destino, partida, chegada]) => ({
+      origem, destino, numero_voo: numero, partida: partida.slice(11), chegada: chegada.slice(11),
+      partida_data: partida.slice(0, 10), chegada_data: chegada.slice(0, 10), duracao_minutos: null, escala: false,
+    })),
+  });
+
+  it("separa os voos pelo preço da combinação, com 1% de folga", () => {
+    const barato = trip("a", 41112, [["LA8186", "GRU", "MCO", "2027-02-11T11:55", "2027-02-11T18:45"]]);
+    const quase = trip("b", 41400, [["LA8126", "GRU", "MCO", "2027-02-11T08:50", "2027-02-11T15:40"]]);
+    const caro = trip("c", 176400, [["LA2419", "GRU", "LIM", "2027-02-11T06:30", "2027-02-11T10:00"], ["LA5464", "ATL", "MCO", "2027-02-11T20:00", "2027-02-11T22:40"]]);
+    const r = separarPorPreco([caro, barato, quase], 41112);
+    expect(r.noPreco.map((t) => t.id)).toEqual(["a", "b"]);
+    expect(r.outros.map((t) => t.id)).toEqual(["c"]);
+  });
+
+  it("sem nenhum voo no preço, todos contam (dados da fonte divergentes)", () => {
+    const t = trip("a", 50000, [["X1", "GRU", "MCO", "2027-02-11T11:55", "2027-02-11T18:45"]]);
+    expect(separarPorPreco([t], 41112)).toEqual({ noPreco: [t], outros: [] });
+  });
+
+  it("itinerários que chegam no mesmo voo ao hub viram um par só, o de menos pontos", () => {
+    const a = trip("a", 167000, [["LA8190", "GRU", "MIA", "2027-02-11T23:00", "2027-02-12T05:00"], ["LA8754", "ATL", "MCO", "2027-02-12T13:00", "2027-02-12T15:40"]]);
+    const b = trip("b", 150000, [["LA8194", "GRU", "MIA", "2027-02-11T10:15", "2027-02-11T17:00"], ["LA8754", "ATL", "MCO", "2027-02-12T13:00", "2027-02-12T15:40"]]);
+    const t2 = trip("x", 39748, [["UA1621", "MCO", "ORD", "2027-02-12T19:55", "2027-02-12T22:00"]]);
+    const pares = paresViaveis([a, b], [t2]);
+    expect(pares).toHaveLength(1);
+    expect(pares[0].trecho1.id).toBe("b");
+    expect(pares[0].minutos).toBe(255);
   });
 });

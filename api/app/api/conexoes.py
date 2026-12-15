@@ -101,6 +101,7 @@ async def conexoes(
         combinacoes=resultado.combinacoes,
         fontes_com_falha=resultado.fontes_com_falha,
         truncado=resultado.truncado,
+        antigas_descartadas=resultado.antigas_descartadas,
         cache_hit=resultado.cache_hit,
         cota_restante=resultado.cota_restante,
     )

@@ -285,12 +285,40 @@ const ORDEM_CLASSE: Record<ClasseConexao, number> = { ok: 0, apertada: 1, sem_da
  * Ordem: ok, apertada, sem data, inviável. Em ok e apertada, menor espera primeiro;
  * nos inviáveis, os mais perto de dar certo primeiro (maior espera); sem data mantém a ordem da fonte.
  */
+/**
+ * Voos do dia que saem pelo preço da combinação (as milhas do trecho, com 1% de folga).
+ * A fonte lista todos os voos do dia, inclusive os de 3 a 4 vezes mais pontos; a conexão
+ * tem de ser conferida nos voos que custam o que a comparação somou. `outros` são os demais.
+ * Se nenhum voo bater o preço (dados da fonte divergentes), todos contam como do preço.
+ */
+export function separarPorPreco(trips: Trip[], milhas: number): { noPreco: Trip[]; outros: Trip[] } {
+  const limite = milhas * 1.01;
+  const noPreco = trips.filter((t) => t.milhas <= limite);
+  if (noPreco.length === 0) return { noPreco: trips, outros: [] };
+  return { noPreco, outros: trips.filter((t) => t.milhas > limite) };
+}
+
+function ultimoVoo(t: Trip): string {
+  return t.segmentos[t.segmentos.length - 1]?.numero_voo ?? t.id;
+}
+
+function primeiroVoo(t: Trip): string {
+  return t.segmentos[0]?.numero_voo ?? t.id;
+}
+
 export function paresViaveis(tripsTrecho1: Trip[], tripsTrecho2: Trip[]): ParConexao[] {
   const pares: ParConexao[] = [];
-  for (const t1 of tripsTrecho1) {
+  // Itinerários diferentes que chegam no mesmo voo ao hub viram um par só (o de menos pontos).
+  const vistos = new Set<string>();
+  const t1Ordenados = [...tripsTrecho1].sort((a, b) => a.milhas - b.milhas);
+  const t2Ordenados = [...tripsTrecho2].sort((a, b) => a.milhas - b.milhas);
+  for (const t1 of t1Ordenados) {
     const chegada = chegadaDoVoo(t1);
-    for (const t2 of tripsTrecho2) {
+    for (const t2 of t2Ordenados) {
       const partida = partidaDoVoo(t2);
+      const chave = `${ultimoVoo(t1)}|${chegada}|${primeiroVoo(t2)}|${partida}`;
+      if (vistos.has(chave)) continue;
+      vistos.add(chave);
       const minutos = minutosDeConexao(chegada, partida);
       pares.push({ trecho1: t1, trecho2: t2, chegada, partida, minutos, classe: classificarConexao(minutos) });
     }

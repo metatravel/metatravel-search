@@ -122,7 +122,7 @@ def test_combinacao_basica_mais_barata_que_o_direto(client, monkeypatch):
     corpo = r.json()
     assert set(corpo) == {"origens", "destino", "data_ida", "data_fim", "cabine", "dias_conexao", "hubs",
                           "direto_por_data", "melhor_direto", "combinacoes", "fontes_com_falha", "truncado",
-                          "cache_hit", "cota_restante"}
+                          "antigas_descartadas", "cache_hit", "cota_restante"}
     assert corpo["data_fim"] == D0.isoformat() and corpo["dias_conexao"] == 1  # padrões
     assert corpo["hubs"] == [{"iata": "DFW", "cidade": "Dallas", "pais": "Estados Unidos"}]
     assert corpo["fontes_com_falha"] == [] and corpo["truncado"] is False and corpo["cache_hit"] is False
@@ -441,7 +441,7 @@ def test_resultado_completo_vai_para_o_cache_e_volta_como_hit(client, amb, monke
     primeira = _post(client, origens=["VCP", "GRU"], hubs=["IAH", "DFW"]).json()
     assert primeira["cache_hit"] is False and len(primeira["combinacoes"]) == 2
     (key,) = amb
-    assert key.startswith("conexoes:v1:")
+    assert key.startswith("conexoes:v2:")
     n = len(_Fonte.chamadas)
     # ordem das origens e dos hubs não muda a chave
     segunda = _post(client, origens=["GRU", "VCP"], hubs=["DFW", "IAH"]).json()
@@ -528,3 +528,40 @@ def test_cors_expoe_retry_after_para_a_tela_distinguir_cota_de_limite():
 
     r = TestClient(index.app).get("/api/health", headers={"Origin": "http://localhost:5173"})
     assert "retry-after" in r.headers.get("access-control-expose-headers", "").lower()
+
+
+# ── Dados antigos da fonte ───────────────────────────────────────────────────
+
+def _envelhecer(o, dias: int):
+    from datetime import datetime, timezone
+    o.atualizado_em = datetime.now(timezone.utc) - timedelta(days=dias)
+    return o
+
+
+def test_trecho_visto_ha_mais_de_14_dias_fica_fora(client, monkeypatch):
+    # Caso real: Azul MCO→LAX visto em jul/2026 aparecia como a melhor combinação em dez/2026.
+    _fonte_com(monkeypatch, _direto(), _t1(), _envelhecer(_t2(), 150))
+    corpo = _post(client).json()
+    assert corpo["combinacoes"] == []
+    assert corpo["antigas_descartadas"] == 1
+    assert corpo["melhor_direto"] is not None  # o direto recente continua
+
+
+def test_direto_antigo_nao_serve_de_comparacao(client, monkeypatch):
+    _fonte_com(monkeypatch, _envelhecer(_direto(), 30), _t1(), _envelhecer(_t2(), 13))
+    corpo = _post(client).json()
+    assert corpo["direto_por_data"] == [] and corpo["melhor_direto"] is None
+    (c,) = corpo["combinacoes"]  # 13 dias ainda vale
+    assert c["direto_mesmo_dia_brl"] is None and c["economia_brl"] is None
+    assert corpo["antigas_descartadas"] == 1
+
+
+def test_separar_antigas_no_limite():
+    from datetime import datetime, timezone
+    agora = datetime(2026, 12, 15, 12, tzinfo=timezone.utc)
+    recente, limite, velha = _t1(), _t1(), _t1()
+    recente.atualizado_em = agora - timedelta(days=1)
+    limite.atualizado_em = agora - timedelta(days=csvc.MAX_IDADE_DIAS)
+    velha.atualizado_em = agora - timedelta(days=csvc.MAX_IDADE_DIAS, seconds=1)
+    ficam, fora = csvc.separar_antigas([recente, limite, velha], agora)
+    assert ficam == [recente, limite] and fora == 1

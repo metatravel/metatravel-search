@@ -20,7 +20,7 @@ import asyncio
 import hashlib
 import logging
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
 
@@ -41,8 +41,12 @@ logger = logging.getLogger(__name__)
 GRUPO_MAX_TRECHO1 = exp.GRUPO_MAX_DESTINOS  # 15 destinos (hubs) por chamada
 GRUPO_MAX_TRECHO2 = 8                       # 8 hubs como origens por chamada
 MAX_COMBINACOES = 60
+# Oferta que a fonte não vê há mais que isto fica fora da comparação (inclusive do direto).
+# Ex. real (15/12/2026): Azul MCO→LAX a 39.748 pts, visto pela última vez em 21/07/2026,
+# aparecia como a melhor combinação. Com bilhetes separados, dado velho vira prejuízo.
+MAX_IDADE_DIAS = 14
 
-_CACHE_VERSAO = "v1"
+_CACHE_VERSAO = "v2"  # v2: sem ofertas antigas (> MAX_IDADE_DIAS)
 
 MSG_PRAZO_VALORACAO = (
     "A comparação de conexões passou do tempo limite ao calcular os valores em R$. "
@@ -66,6 +70,7 @@ class ResultadoConexoes:
     truncado: bool = False
     cota_restante: Optional[int] = None
     total_ofertas: int = 0
+    antigas_descartadas: int = 0
 
 
 # ── Hubs ─────────────────────────────────────────────────────────────────────
@@ -180,12 +185,20 @@ def _chave_combinacao(c: Combinacao) -> tuple:
     return (faixa, total, c.dias_conexao, c.trecho1.milhas + c.trecho2.milhas, c.data_ida, c.hub)
 
 
+def separar_antigas(ofertas: list[Oferta], agora: Optional[datetime] = None) -> tuple[list[Oferta], int]:
+    """(ofertas vistas nos últimos MAX_IDADE_DIAS dias, quantas ficaram de fora)."""
+    limite = (agora or datetime.now(timezone.utc)) - timedelta(days=MAX_IDADE_DIAS)
+    recentes = [o for o in ofertas if o.atualizado_em >= limite]
+    return recentes, len(ofertas) - len(recentes)
+
+
 def combinar(
     ofertas: list[Oferta], req: ConexoesRequest, hubs: list[str]
 ) -> tuple[list[Oferta], Optional[Oferta], list[Combinacao]]:
     """
-    Recebe ofertas já valoradas e devolve (direto_por_data, melhor_direto, combinações).
-    Oferta fora das rotas e datas consultadas é ignorada. No máximo MAX_COMBINACOES.
+    Recebe ofertas já valoradas (e já sem as antigas) e devolve (direto_por_data,
+    melhor_direto, combinações). Oferta fora das rotas e datas consultadas é ignorada.
+    No máximo MAX_COMBINACOES.
     """
     origens, hubs_set = set(req.origens), set(hubs)
     ini, fim, fim2 = req.data_ida, req.data_fim, fim_trecho2(req)
@@ -247,6 +260,7 @@ def _ler_cache(cached: object, hubs: list[str]) -> Optional[ResultadoConexoes]:
     if not isinstance(fontes, list) or not fontes or not all(isinstance(f, str) for f in fontes):
         return None
     total = cached.get("total_ofertas")
+    antigas = cached.get("antigas_descartadas")
     try:
         melhor = cached.get("melhor_direto")
         return ResultadoConexoes(
@@ -257,6 +271,7 @@ def _ler_cache(cached: object, hubs: list[str]) -> Optional[ResultadoConexoes]:
             cache_hit=True,
             fontes_consultadas=list(fontes),
             total_ofertas=total if isinstance(total, int) else 0,
+            antigas_descartadas=antigas if isinstance(antigas, int) else 0,
         )
     except Exception as exc:  # noqa: BLE001
         logger.warning("[conexoes] cache inválido, ignorando: %s", exc)
@@ -349,7 +364,8 @@ async def comparar_conexoes(
         logger.error("[conexoes] valoração estourou o prazo total (%d ofertas)", len(todas))
         raise PrazoEsgotado(MSG_PRAZO_VALORACAO) from exc
 
-    direto_por_data, melhor_direto, combinacoes = combinar(todas, req, hubs)
+    recentes, antigas = separar_antigas(todas)
+    direto_por_data, melhor_direto, combinacoes = combinar(recentes, req, hubs)
     consultadas = [a.nome for a in adapters]
     logger.info("[conexoes] concluido ofertas=%d combinacoes=%d falhas=%s truncado=%s",
                 len(todas), len(combinacoes), com_falha, truncado)
@@ -367,6 +383,7 @@ async def comparar_conexoes(
                         "combinacoes": [c.model_dump(mode="json") for c in combinacoes],
                         "fontes_consultadas": consultadas,
                         "total_ofertas": len(todas),
+                        "antigas_descartadas": antigas,
                     },
                     ttl=exp.CACHE_TTL_S,
                 ),
@@ -386,4 +403,5 @@ async def comparar_conexoes(
         truncado=truncado,
         cota_restante=min(cotas) if cotas else await exp.cota_conhecida(adapters),
         total_ofertas=len(todas),
+        antigas_descartadas=antigas,
     )
