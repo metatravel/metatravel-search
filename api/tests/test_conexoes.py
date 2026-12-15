@@ -441,7 +441,7 @@ def test_resultado_completo_vai_para_o_cache_e_volta_como_hit(client, amb, monke
     primeira = _post(client, origens=["VCP", "GRU"], hubs=["IAH", "DFW"]).json()
     assert primeira["cache_hit"] is False and len(primeira["combinacoes"]) == 2
     (key,) = amb
-    assert key.startswith("conexoes:v2:")
+    assert key.startswith("conexoes:v3:")
     n = len(_Fonte.chamadas)
     # ordem das origens e dos hubs não muda a chave
     segunda = _post(client, origens=["GRU", "VCP"], hubs=["DFW", "IAH"]).json()
@@ -565,3 +565,10 @@ def test_separar_antigas_no_limite():
     velha.atualizado_em = agora - timedelta(days=csvc.MAX_IDADE_DIAS, seconds=1)
     ficam, fora = csvc.separar_antigas([recente, limite, velha], agora)
     assert ficam == [recente, limite] and fora == 1
+
+
+def test_oferta_sem_data_da_fonte_fica_fora():
+    sem_data = _t1()
+    sem_data.visto_conhecido = False
+    ficam, fora = csvc.separar_antigas([_t1(), sem_data])
+    assert len(ficam) == 1 and fora == 1

@@ -289,13 +289,12 @@ const ORDEM_CLASSE: Record<ClasseConexao, number> = { ok: 0, apertada: 1, sem_da
  * Voos do dia que saem pelo preço da combinação (as milhas do trecho, com 1% de folga).
  * A fonte lista todos os voos do dia, inclusive os de 3 a 4 vezes mais pontos; a conexão
  * tem de ser conferida nos voos que custam o que a comparação somou. `outros` são os demais.
- * Se nenhum voo bater o preço (dados da fonte divergentes), todos contam como do preço.
+ * Nenhum voo no preço (a disponibilidade mudou desde a comparação) = `noPreco` vazio: os
+ * voos mais caros nunca passam por voos da combinação.
  */
 export function separarPorPreco(trips: Trip[], milhas: number): { noPreco: Trip[]; outros: Trip[] } {
   const limite = milhas * 1.01;
-  const noPreco = trips.filter((t) => t.milhas <= limite);
-  if (noPreco.length === 0) return { noPreco: trips, outros: [] };
-  return { noPreco, outros: trips.filter((t) => t.milhas > limite) };
+  return { noPreco: trips.filter((t) => t.milhas <= limite), outros: trips.filter((t) => t.milhas > limite) };
 }
 
 function ultimoVoo(t: Trip): string {

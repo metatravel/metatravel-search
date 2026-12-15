@@ -54,9 +54,9 @@ function resposta(p: Partial<ConexoesResponse> = {}): ConexoesResponse {
   };
 }
 
-function voo(id: string, origem: string, destino: string, partida: [string, string], chegada: [string, string]): Trip {
+function voo(id: string, origem: string, destino: string, partida: [string, string], chegada: [string, string], milhas = 35000): Trip {
   return {
-    id, origem, destino, data: partida[0], cabine: "economica", milhas: 35000, taxas_valor: 0, taxas_moeda: "BRL", paradas: 0,
+    id, origem, destino, data: partida[0], cabine: "economica", milhas, taxas_valor: 0, taxas_moeda: "BRL", paradas: 0,
     duracao_minutos: null, link_reserva: null,
     segmentos: [{
       origem, destino, numero_voo: id, duracao_minutos: null, escala: false,
@@ -93,7 +93,7 @@ describe("Conexoes (página)", () => {
     m.buscarConexoes.mockResolvedValue(resposta({ truncado: true }));
     m.fetchTrips.mockImplementation(async (origem: string) => (origem === "GRU"
       ? [voo("AA962", "GRU", "DFW", [IDA, "22:05"], [DIA_SEGUINTE, "06:10"])]
-      : [voo("AA2401", "DFW", "LAX", [DIA_SEGUINTE, "11:00"], [DIA_SEGUINTE, "12:20"]), voo("AA2399", "DFW", "LAX", [DIA_SEGUINTE, "07:00"], [DIA_SEGUINTE, "08:20"])]));
+      : [voo("AA2401", "DFW", "LAX", [DIA_SEGUINTE, "11:00"], [DIA_SEGUINTE, "12:20"], 12500), voo("AA2399", "DFW", "LAX", [DIA_SEGUINTE, "07:00"], [DIA_SEGUINTE, "08:20"], 12500)]));
     abrir();
 
     // Formulário restaurado do localStorage
@@ -157,6 +157,19 @@ describe("Conexoes (página)", () => {
     abrir();
     fireEvent.click(screen.getByRole("button", { name: /Comparar/ }));
     expect(await screen.findByText(/3 ofertas que a fonte não vê há mais de 14 dias ficaram fora/)).toBeInTheDocument();
+  });
+
+  it("passo 3: trecho sem voo pelo preço da combinação não vira conexão boa", async () => {
+    m.buscarConexoes.mockResolvedValue(resposta());
+    abrir();
+    fireEvent.click(screen.getByRole("button", { name: /Comparar/ }));
+    m.fetchTrips.mockImplementation(async (origem: string) => (origem === "GRU"
+      ? [voo("LA1", "GRU", "DFW", [IDA, "22:00"], [DIA_SEGUINTE, "05:00"])]
+      : [voo("AA9", "DFW", "LAX", [DIA_SEGUINTE, "11:00"], [DIA_SEGUINTE, "12:20"], 60000)]));
+    fireEvent.click((await screen.findAllByRole("button", { name: /Conferir horários/ }))[0]);
+    expect(await screen.findByText(/Um dos trechos não tem mais voo pelo preço desta combinação/)).toBeInTheDocument();
+    expect(screen.getByText(/Nenhum voo pelo preço da combinação/)).toBeInTheDocument();
+    expect(screen.queryByText("Boa")).not.toBeInTheDocument();
   });
 
   it("cota esgotada (429): mostra a mensagem do backend e permite tentar de novo", async () => {

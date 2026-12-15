@@ -475,3 +475,19 @@ def test_seats_aero_le_ultima_visualizacao_da_fonte():
 def test_atualizado_em_serializa_com_fuso():
     o = _oferta("smiles", "boa")
     assert o.model_dump(mode="json")["atualizado_em"].endswith(("+00:00", "Z"))
+
+
+def test_seats_aero_marca_quando_a_fonte_nao_informa_a_data_da_vaga():
+    from app.adapters.base import ConsultaFonte
+    from app.adapters.seats_aero import SeatsAeroAdapter
+    from app.schemas.oferta import Cabine
+
+    consulta = ConsultaFonte(origens=("GRU",), destinos=("MIA",), data_ida=date.today() + timedelta(days=30),
+                             data_fim=date.today() + timedelta(days=30), cabine=Cabine.ECONOMICA)
+    item = {"Route": {"OriginAirport": "GRU", "DestinationAirport": "MIA", "Source": "smiles"},
+            "Date": (date.today() + timedelta(days=30)).isoformat(), "YAvailable": True,
+            "YMileageCost": "50000", "YTotalTaxes": 30000, "TaxesCurrency": "BRL"}
+    adapter = SeatsAeroAdapter.__new__(SeatsAeroAdapter)
+    sem_data, com_data = adapter._parse({"data": [item, {**item, "UpdatedAt": "2026-12-01T10:20:30Z"}]}, consulta)
+    assert sem_data.visto_conhecido is False
+    assert com_data.visto_conhecido is True

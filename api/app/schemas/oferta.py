@@ -70,3 +70,7 @@ class Oferta(BaseModel):
         default_factory=lambda: datetime.now(timezone.utc),
         description="Quando a fonte viu esta disponibilidade pela última vez (não a hora da busca)",
     )
+    visto_conhecido: bool = Field(
+        default=True,
+        description="False quando a fonte não informou quando viu a vaga (atualizado_em vira a hora da busca)",
+    )

@@ -148,7 +148,7 @@ class ConexoesResponse(BaseModel):
     )
     antigas_descartadas: int = Field(
         default=0,
-        description="Ofertas que a fonte não vê há mais de 14 dias, deixadas fora da comparação",
+        description="Ofertas que a fonte não vê há mais de 14 dias (ou sem data), deixadas fora da comparação",
     )
     cache_hit: bool = False
     cota_restante: Optional[int] = Field(

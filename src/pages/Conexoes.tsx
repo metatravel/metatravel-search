@@ -630,14 +630,26 @@ function SecaoTrecho({ numero, oferta, estado, cabine, onTentarNovamente }: {
 
 /** Voos pelo preço da combinação primeiro; os mais caros ficam recolhidos. */
 function VoosDoTrecho({ trips, milhas }: { trips: Trip[]; milhas: number }) {
-  const [verOutros, setVerOutros] = useState(false);
   const { noPreco, outros } = separarPorPreco(trips, milhas);
+  const [verOutros, setVerOutros] = useState(noPreco.length === 0);
   return (
     <>
-      <p className="pt-3 text-xs font-semibold text-muted-foreground">
-        {noPreco.length} voo{noPreco.length !== 1 ? "s" : ""} pelo preço da combinação
-      </p>
-      <ListaVoos trips={noPreco} />
+      {noPreco.length === 0 ? (
+        <p role="note" className="mt-aviso mt-aviso--alerta mt-3">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            Nenhum voo pelo preço da combinação ({formatMilhas(milhas)}): a disponibilidade mudou desde a comparação.
+            Os voos abaixo custam mais.
+          </span>
+        </p>
+      ) : (
+        <>
+          <p className="pt-3 text-xs font-semibold text-muted-foreground">
+            {noPreco.length} voo{noPreco.length !== 1 ? "s" : ""} pelo preço da combinação
+          </p>
+          <ListaVoos trips={noPreco} />
+        </>
+      )}
       {outros.length > 0 && (
         <div className="border-t border-border pt-3">
           <button type="button" aria-expanded={verOutros} className="botao botao--claro botao--p" onClick={() => setVerOutros((v) => !v)}>
@@ -760,6 +772,11 @@ function PassoHorarios({ combinacao, cabine, destino, nomeHub }: {
     [trecho1, trecho2, combinacao],
   );
   const c = combinacao;
+  // Algum trecho sem voo pelo preço somado: não há conexão a conferir por esse preço.
+  const semVooNoPreco = trecho1.status === "ok" && trecho2.status === "ok"
+    && trecho1.trips.length > 0 && trecho2.trips.length > 0
+    && (separarPorPreco(trecho1.trips, c.trecho1.milhas).noPreco.length === 0
+      || separarPorPreco(trecho2.trips, c.trecho2.milhas).noPreco.length === 0);
 
   return (
     <div className="flex flex-col gap-5">
@@ -808,6 +825,12 @@ function PassoHorarios({ combinacao, cabine, destino, nomeHub }: {
                 <RefreshCw aria-hidden="true" /> Tentar novamente
               </button>
             </div>
+          ) : semVooNoPreco ? (
+            <p role="alert" className="flex items-start gap-2 text-sm text-noite">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-laranja" aria-hidden="true" />
+              Um dos trechos não tem mais voo pelo preço desta combinação: a conexão não pode ser conferida por esse
+              valor. Refaça a comparação para ver os preços atuais.
+            </p>
           ) : pares.length === 0 ? (
             <p className="flex items-start gap-2 text-sm text-muted-foreground">
               <SearchX className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />

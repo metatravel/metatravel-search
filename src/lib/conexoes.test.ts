@@ -351,9 +351,9 @@ describe("separarPorPreco e pares sem repetição", () => {
     expect(r.outros.map((t) => t.id)).toEqual(["c"]);
   });
 
-  it("sem nenhum voo no preço, todos contam (dados da fonte divergentes)", () => {
+  it("sem nenhum voo no preço, nenhum passa por voo da combinação (a disponibilidade mudou)", () => {
     const t = trip("a", 50000, [["X1", "GRU", "MCO", "2027-02-11T11:55", "2027-02-11T18:45"]]);
-    expect(separarPorPreco([t], 41112)).toEqual({ noPreco: [t], outros: [] });
+    expect(separarPorPreco([t], 41112)).toEqual({ noPreco: [], outros: [t] });
   });
 
   it("itinerários que chegam no mesmo voo ao hub viram um par só, o de menos pontos", () => {

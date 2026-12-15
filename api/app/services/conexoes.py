@@ -46,7 +46,7 @@ MAX_COMBINACOES = 60
 # aparecia como a melhor combinação. Com bilhetes separados, dado velho vira prejuízo.
 MAX_IDADE_DIAS = 14
 
-_CACHE_VERSAO = "v2"  # v2: sem ofertas antigas (> MAX_IDADE_DIAS)
+_CACHE_VERSAO = "v3"  # v3: sem ofertas de data desconhecida; v2: sem antigas (> MAX_IDADE_DIAS)
 
 MSG_PRAZO_VALORACAO = (
     "A comparação de conexões passou do tempo limite ao calcular os valores em R$. "
@@ -186,9 +186,12 @@ def _chave_combinacao(c: Combinacao) -> tuple:
 
 
 def separar_antigas(ofertas: list[Oferta], agora: Optional[datetime] = None) -> tuple[list[Oferta], int]:
-    """(ofertas vistas nos últimos MAX_IDADE_DIAS dias, quantas ficaram de fora)."""
+    """
+    (ofertas vistas nos últimos MAX_IDADE_DIAS dias, quantas ficaram de fora). Sem a data
+    em que a fonte viu a vaga, a idade é desconhecida: também fica de fora.
+    """
     limite = (agora or datetime.now(timezone.utc)) - timedelta(days=MAX_IDADE_DIAS)
-    recentes = [o for o in ofertas if o.atualizado_em >= limite]
+    recentes = [o for o in ofertas if o.visto_conhecido and o.atualizado_em >= limite]
     return recentes, len(ofertas) - len(recentes)
 
 

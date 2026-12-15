@@ -598,6 +598,8 @@ class SeatsAeroAdapter(BaseAdapter):
                 visto_em = _parse_visto_em(item)
                 if visto_em is not None:
                     oferta_kwargs["atualizado_em"] = visto_em
+                else:
+                    oferta_kwargs["visto_conhecido"] = False
 
                 ofertas.append(
                     Oferta(
