@@ -156,7 +156,9 @@ describe("Conexoes (página)", () => {
     m.buscarConexoes.mockResolvedValue(resposta({ antigas_descartadas: 3 }));
     abrir();
     fireEvent.click(screen.getByRole("button", { name: /Comparar/ }));
-    expect(await screen.findByText(/3 ofertas sem confirmação recente da fonte .* ficaram fora da comparação/)).toBeInTheDocument();
+    const aviso = await screen.findByText(/3 ofertas sem confirmação recente da fonte/);
+    expect(aviso).toHaveTextContent("(não vistas nos últimos 14 dias ou sem data)");
+    expect(aviso).toHaveTextContent("ficaram fora da comparação");
   });
 
   it("passo 3: trecho sem voo pelo preço da combinação não vira conexão boa", async () => {
