@@ -844,7 +844,7 @@ function PassoHorarios({ combinacao, cabine, destino, nomeHub, alternativa, onAl
               {alternativa && !pares.some((p) => p.classe === "ok" || p.classe === "apertada") && (
                 <div className="mt-4 flex flex-col items-start gap-2 rounded-2xl bg-lavanda/60 p-4 text-sm text-noite">
                   <p>
-                    O 1º voo chega tarde demais para o 2º neste dia. A mesma ida com o 2º voo em{" "}
+                    Nenhum par pôde ser confirmado com pelo menos 2 h de conexão neste dia. A mesma ida com o 2º voo em{" "}
                     <strong>{formatDataCurta(alternativa.trecho2.data_ida)}</strong> sai por{" "}
                     <strong>{formatBRL(alternativa.custo_total_brl)}</strong>
                     {!alternativa.taxas_informadas && " + taxas"}.
