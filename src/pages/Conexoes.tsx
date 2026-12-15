@@ -12,14 +12,14 @@ import TotalBrl from "@/components/TotalBrl";
 import AvisoEstimativa from "@/components/AvisoEstimativa";
 import AvisoReserva from "@/components/AvisoReserva";
 import {
-  ErroApi, buscarConexoes, fetchTrips, mensagemErro, programasAtivos,
+  ErroApi, buscarConexoes, ehCotaEsgotada, fetchTrips, mensagemErro, programasAtivos,
   type Combinacao, type ConexoesRequest, type ConexoesResponse, type DiasConexao, type Oferta, type Trip,
 } from "@/lib/api";
 import {
   FORM_CONEXOES_VAZIO, MAX_DIAS_JANELA, MAX_HUBS, MAX_ORIGENS_CONEXAO, OPCOES_DIAS_CONEXAO, ROTULO_CLASSE,
-  armazenamentoLocal, compararComDireto, descreverEspera, fimMaximoJanela, gravarFormConexoes, lerFormConexoes,
+  armazenamentoLocal, descreverEspera, fimMaximoJanela, gravarFormConexoes, lerFormConexoes,
   melhorCombinacao, montarRequestConexoes, paresViaveis, resumoVoo, validarConexoes,
-  type ClasseConexao, type Economia, type FormConexoes, type ModoHubs, type ParConexao,
+  type ClasseConexao, type FormConexoes, type ModoHubs, type ParConexao,
 } from "@/lib/conexoes";
 import { diasEntre, formatDataBR, formatDataCurta, hojeISO } from "@/lib/datas";
 import { SLUG_PROGRAMA, urlBusca } from "@/lib/explorar";
@@ -187,44 +187,64 @@ function RodapePassos({ children }: { children: ReactNode }) {
 function Destaque({ resultado, onConferir, nomeHub }: {
   resultado: ConexoesResponse; onConferir: (c: Combinacao) => void; nomeHub: (iata: string) => string;
 }) {
-  const direto = resultado.melhor_direto;
   const combo = melhorCombinacao(resultado.combinacoes);
-  const eco: Economia | null = compararComDireto(direto?.custo_total_brl, combo?.custo_total_brl);
+  // Comparação justa: direto do MESMO dia de partida da combinação (economia calculada no backend).
+  const direto = combo
+    ? resultado.direto_por_data.find((d) => d.data_ida === combo.data_ida) ?? null
+    : resultado.melhor_direto;
+  const melhorJanela = resultado.melhor_direto;
   const variasOrigens = resultado.origens.length > 1;
+  const algumaMaisBarata = resultado.combinacoes.some((c) => c.economia_brl != null && c.economia_brl > 0);
+  const semTaxa = (combo && !combo.taxas_informadas) || (direto && direto.taxas_informadas === false);
+  // Direto de outro dia ainda mais barato que a melhor combinação: avisa com as datas.
+  const janelaMaisBarata = combo && combo.custo_total_brl != null && melhorJanela?.custo_total_brl != null
+    && melhorJanela.data_ida !== combo.data_ida && melhorJanela.custo_total_brl < combo.custo_total_brl
+    ? melhorJanela : null;
 
   let conclusao: ReactNode;
-  if (eco && eco.brl > 0) {
+  if (combo && combo.economia_brl != null && combo.economia_brl > 0) {
     conclusao = (
       <p className="text-sm text-noite">
         <strong className="text-lg font-extrabold text-ok">
-          Economia de {formatBRL(eco.brl)}{eco.percentual != null && ` (${formatPercentual(eco.percentual)})`}
+          Economia de {formatBRL(combo.economia_brl)}
+          {combo.economia_percentual != null && ` (${formatPercentual(combo.economia_percentual)})`}
         </strong>{" "}
-        com dois bilhetes, em relação ao melhor direto da janela.
+        com dois bilhetes, em relação ao direto do mesmo dia.
       </p>
     );
-  } else if (eco) {
+  } else if (combo && combo.economia_brl != null) {
     conclusao = (
       <p className="text-sm text-noite">
-        <strong className="font-extrabold">Nenhuma combinação sai mais barata que o direto.</strong>{" "}
-        {eco.brl < 0 ? `A melhor custa ${formatBRL(-eco.brl)} a mais.` : "A melhor custa o mesmo."}
+        <strong className="font-extrabold">Neste dia, o direto sai {combo.economia_brl < 0 ? "mais barato" : "pelo mesmo valor"}.</strong>{" "}
+        {combo.economia_brl < 0 && `A combinação custa ${formatBRL(-combo.economia_brl)} a mais.`}
+        {algumaMaisBarata && " Há combinação mais barata que o direto em outra data: veja a tabela."}
       </p>
     );
   } else if (combo && !direto) {
-    conclusao = <p className="text-sm text-noite">Sem voo direto com milhas nesta janela: a conexão é a opção encontrada.</p>;
+    conclusao = (
+      <p className="text-sm text-noite">
+        Sem voo direto com milhas em {formatDataCurta(combo.data_ida)}: a conexão é a opção encontrada nesse dia.
+      </p>
+    );
+  } else if (!combo) {
+    conclusao = <p className="text-sm text-muted-foreground">Nenhuma combinação com valor em R$ para comparar.</p>;
   } else {
     conclusao = <p className="text-sm text-muted-foreground">Sem valores em R$ suficientes para comparar.</p>;
   }
 
   return (
     <section aria-labelledby="destaque-titulo" className="superficie mt-rev overflow-hidden">
-      <h3 id="destaque-titulo" className="sr-only">Melhor direto e melhor combinação</h3>
+      <h3 id="destaque-titulo" className="sr-only">Melhor combinação e direto do mesmo dia</h3>
       <div className="grid sm:grid-cols-2">
         <div className="min-w-0 border-b border-border p-5 sm:border-b-0 sm:border-r sm:p-6">
-          <p className="text-sm font-semibold text-muted-foreground">Melhor direto</p>
+          <p className="text-sm font-semibold text-muted-foreground">
+            {combo ? `Direto no mesmo dia (${formatDataCurta(combo.data_ida)})` : "Melhor direto"}
+          </p>
           {direto ? (
             <>
               <p className="mt-1 font-titulo text-3xl font-extrabold tabular-nums text-noite">
                 {direto.custo_total_brl != null ? formatBRL(direto.custo_total_brl) : "sem valor em R$"}
+                {direto.taxas_informadas === false && <span className="ml-1 text-sm font-semibold text-muted-foreground">+ taxas</span>}
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
                 <AirlineLogo programa={direto.programa} moldura />
@@ -238,14 +258,25 @@ function Destaque({ resultado, onConferir, nomeHub }: {
               </p>
             </>
           ) : (
-            <p className="mt-1 text-lg font-bold text-noite">Sem voo direto com milhas na janela</p>
+            <p className="mt-1 text-lg font-bold text-noite">
+              {combo ? "Sem voo direto com milhas nesse dia" : "Sem voo direto com milhas na janela"}
+            </p>
+          )}
+          {janelaMaisBarata && (
+            <p className="mt-3 rounded-xl bg-lavanda/60 px-3 py-2 text-xs text-noite">
+              Em outra data o direto sai mais barato: {formatBRL(janelaMaisBarata.custo_total_brl as number)} em{" "}
+              {formatDataCurta(janelaMaisBarata.data_ida)} ({nomePrograma(janelaMaisBarata.programa)}).
+            </p>
           )}
         </div>
         <div className="min-w-0 p-5 sm:p-6">
           <p className="text-sm font-semibold text-muted-foreground">Melhor em dois bilhetes</p>
           {combo ? (
             <>
-              <p className="mt-1 font-titulo text-3xl font-extrabold tabular-nums text-noite">{formatBRL(combo.custo_total_brl)}</p>
+              <p className="mt-1 font-titulo text-3xl font-extrabold tabular-nums text-noite">
+                {formatBRL(combo.custo_total_brl)}
+                {!combo.taxas_informadas && <span className="ml-1 text-sm font-semibold text-muted-foreground">+ taxas</span>}
+              </p>
               <p className="mt-3 text-sm">
                 via <span className="mt-iata">{combo.hub}</span>
                 {nomeHub(combo.hub) && <span className="text-muted-foreground"> {nomeHub(combo.hub)}</span>}
@@ -265,10 +296,17 @@ function Destaque({ resultado, onConferir, nomeHub }: {
       <div
         className={cn(
           "flex flex-col gap-3 border-t border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6",
-          eco && eco.brl > 0 ? "bg-ok-fundo" : "bg-lavanda/60",
+          combo?.economia_brl != null && combo.economia_brl > 0 ? "bg-ok-fundo" : "bg-lavanda/60",
         )}
       >
-        <div className="min-w-0">{conclusao}</div>
+        <div className="min-w-0">
+          {conclusao}
+          {semTaxa && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Um dos lados não inclui a taxa (o programa não informa): a diferença real pode ser menor.
+            </p>
+          )}
+        </div>
         {combo && (
           <button type="button" className="botao botao--p shrink-0 self-start sm:self-auto" onClick={() => onConferir(combo)}>
             <Clock aria-hidden="true" /> Conferir horários
@@ -667,17 +705,20 @@ function PassoHorarios({ combinacao, cabine, destino, nomeHub }: {
   const [tentativa, setTentativa] = useState(0);
 
   useEffect(() => {
-    let vivo = true;
+    // Sair do passo (ou trocar de combinação) cancela as duas consultas em andamento.
+    const controller = new AbortController();
     setTrecho1({ status: "carregando" });
     setTrecho2({ status: "carregando" });
     const carregar = (o: Oferta, definir: (e: EstadoTrecho) => void) =>
-      fetchTrips(o.origem, o.destino, o.data_ida, cabine, o.programa)
-        .then((trips) => { if (vivo) definir({ status: "ok", trips }); })
-        .catch((err: unknown) => { if (vivo) definir({ status: "erro", mensagem: mensagemErro(err, "Não foi possível carregar os voos.") }); });
+      fetchTrips(o.origem, o.destino, o.data_ida, cabine, o.programa, controller.signal)
+        .then((trips) => { if (!controller.signal.aborted) definir({ status: "ok", trips }); })
+        .catch((err: unknown) => {
+          if (!controller.signal.aborted) definir({ status: "erro", mensagem: mensagemErro(err, "Não foi possível carregar os voos.") });
+        });
     // Os dois trechos em paralelo.
     void carregar(combinacao.trecho1, setTrecho1);
     void carregar(combinacao.trecho2, setTrecho2);
-    return () => { vivo = false; };
+    return () => controller.abort();
   }, [combinacao, cabine, tentativa]);
 
   const tentarNovamente = () => setTentativa((n) => n + 1);
@@ -766,7 +807,7 @@ const Conexoes = () => {
   const [resultado, setResultado] = useState<ConexoesResponse | null>(null);
   // Requisição que gerou o resultado na tela (a última tentada pode ter sido cancelada ou falhado).
   const [reqDoResultado, setReqDoResultado] = useState<ConexoesRequest | null>(null);
-  const [erro, setErro] = useState<{ mensagem: string; status: number } | null>(null);
+  const [erro, setErro] = useState<{ mensagem: string; status: number; cota: boolean } | null>(null);
   const [escolhida, setEscolhida] = useState<Combinacao | null>(null);
   // Programas: null = todos; [] = nenhum marcado (pede ao menos um); lista = só esses.
   const [selecaoProgramas, setSelecaoProgramas] = useState<string[] | null>(() => (form.programas.length ? form.programas : null));
@@ -831,7 +872,11 @@ const Conexoes = () => {
       setEstado("resultado");
     } catch (err: unknown) {
       if (controller.signal.aborted) return; // cancelado pelo usuário ou saída da tela
-      setErro({ mensagem: mensagemErro(err, "Erro ao comparar. Tente novamente."), status: err instanceof ErroApi ? err.status : 0 });
+      setErro({
+        mensagem: mensagemErro(err, "Erro ao comparar. Tente novamente."),
+        status: err instanceof ErroApi ? err.status : 0,
+        cota: ehCotaEsgotada(err),
+      });
       setEstado("erro");
     } finally {
       if (abortRef.current === controller) abortRef.current = null;
@@ -1059,21 +1104,21 @@ const Conexoes = () => {
               role="alert"
               tom="alerta"
               icone={erro.status === 429 ? <Clock /> : <AlertTriangle />}
-              titulo={erro.status === 429 ? "Cota de consultas esgotada" : "Não foi possível comparar"}
+              titulo={erro.cota ? "Cota de consultas esgotada" : erro.status === 429 ? "Muitas comparações seguidas" : "Não foi possível comparar"}
               acoes={(
                 <>
                   <button type="button" onClick={tentarNovamente} className="botao">
                     <RefreshCw aria-hidden="true" /> Tentar novamente
                   </button>
                   <button type="button" onClick={() => setPasso(1)} className="botao botao--claro">Ajustar a rota</button>
-                  {erro.status === 429 && (
+                  {erro.cota && (
                     <Link to="/busca" className="botao botao--claro"><Search aria-hidden="true" /> Ir para a Busca</Link>
                   )}
                 </>
               )}
             >
               <p>{erro.mensagem}</p>
-              {erro.status === 429 && <p className="text-xs">A Busca de uma rota específica continua liberada.</p>}
+              {erro.cota && <p className="text-xs">A Busca de uma rota específica continua liberada.</p>}
             </EstadoVazio>
           )}
 

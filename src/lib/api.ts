@@ -28,11 +28,24 @@ export async function lerErro(res: Response): Promise<string> {
 /** Erro de resposta da API, com o status HTTP para a tela tratar casos como 429. */
 export class ErroApi extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  /** Segundos do cabeçalho Retry-After (a cota da fonte manda; o limite por minuto não). */
+  retryAfterS: number | null;
+  constructor(message: string, status: number, retryAfterS: number | null = null) {
     super(message);
     this.name = "ErroApi";
     this.status = status;
+    this.retryAfterS = retryAfterS;
   }
+}
+
+/** 429 da cota diária da fonte (com Retry-After), diferente do limite de buscas por minuto. */
+export function ehCotaEsgotada(err: unknown): boolean {
+  return err instanceof ErroApi && err.status === 429 && err.retryAfterS != null;
+}
+
+function retryAfter(res: Response): number | null {
+  const n = Number(res.headers.get("Retry-After"));
+  return Number.isFinite(n) && n > 0 ? n : null;
 }
 
 async function getAuthHeaders(): Promise<Record<string, string>> {
@@ -261,10 +274,11 @@ export async function fetchTrips(
   data: string,
   cabine: string,
   programa: string,
+  signal?: AbortSignal,
 ): Promise<Trip[]> {
   const params = new URLSearchParams({ origem, destino, data, cabine, programa });
   const authHeaders = await getAuthHeaders();
-  const res = await fetch(`${API_BASE}/trips?${params}`, { headers: authHeaders });
+  const res = await fetch(`${API_BASE}/trips?${params}`, { headers: authHeaders, signal });
   if (!res.ok) throw new Error(await lerErro(res));
   return res.json();
 }
@@ -570,7 +584,7 @@ async function postComPrazo(caminho: string, body: unknown, mensagemPrazo: strin
       signal: controller.signal,
     });
     if (!res.ok) {
-      throw new ErroApi(await lerErro(res), res.status);
+      throw new ErroApi(await lerErro(res), res.status, retryAfter(res));
     }
     return await res.json();
   } catch (err: unknown) {

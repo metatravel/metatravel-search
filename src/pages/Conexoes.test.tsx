@@ -114,8 +114,8 @@ describe("Conexoes (página)", () => {
     fireEvent.click(screen.getAllByRole("button", { name: /Conferir horários/ })[0]);
     expect(passoAtual()).toHaveTextContent("Horários");
     expect(m.fetchTrips).toHaveBeenCalledTimes(2);
-    expect(m.fetchTrips).toHaveBeenCalledWith("GRU", "DFW", IDA, "economica", "latam_pass");
-    expect(m.fetchTrips).toHaveBeenCalledWith("DFW", "LAX", DIA_SEGUINTE, "economica", "aadvantage");
+    expect(m.fetchTrips).toHaveBeenCalledWith("GRU", "DFW", IDA, "economica", "latam_pass", expect.any(AbortSignal));
+    expect(m.fetchTrips).toHaveBeenCalledWith("DFW", "LAX", DIA_SEGUINTE, "economica", "aadvantage", expect.any(AbortSignal));
 
     expect(await screen.findByText("4h 50min de espera")).toBeInTheDocument();
     expect(screen.getByText("Boa")).toBeInTheDocument();
@@ -138,8 +138,8 @@ describe("Conexoes (página)", () => {
     }));
     abrir();
     fireEvent.click(screen.getByRole("button", { name: /Comparar/ }));
-    expect(await screen.findByText("Nenhuma combinação sai mais barata que o direto.")).toBeInTheDocument();
-    expect(screen.getByText(/A melhor custa R\$ 300,00 a mais/)).toBeInTheDocument();
+    expect(await screen.findByText("Neste dia, o direto sai mais barato.")).toBeInTheDocument();
+    expect(screen.getByText(/A combinação custa R\$ 300,00 a mais/)).toBeInTheDocument();
     expect(screen.getAllByText("R$ 300,00 mais cara").length).toBeGreaterThan(0);
   });
 
@@ -154,7 +154,7 @@ describe("Conexoes (página)", () => {
 
   it("cota esgotada (429): mostra a mensagem do backend e permite tentar de novo", async () => {
     const { ErroApi } = await import("@/lib/api");
-    m.buscarConexoes.mockRejectedValueOnce(new ErroApi("Cota diária da fonte quase no fim. Tente após 21h.", 429));
+    m.buscarConexoes.mockRejectedValueOnce(new ErroApi("Cota diária da fonte quase no fim. Tente após 21h.", 429, 7200));
     m.buscarConexoes.mockResolvedValueOnce(resposta());
     abrir();
     fireEvent.click(screen.getByRole("button", { name: /Comparar/ }));
@@ -164,6 +164,17 @@ describe("Conexoes (página)", () => {
     fireEvent.click(within(alerta).getByRole("button", { name: /Tentar novamente/ }));
     expect(await screen.findByText(/Economia de R\$ 1750,00/)).toBeInTheDocument();
     expect(m.buscarConexoes).toHaveBeenCalledTimes(2);
+  });
+
+  it("limite por minuto (429 sem Retry-After) não é apresentado como cota esgotada", async () => {
+    const { ErroApi } = await import("@/lib/api");
+    m.buscarConexoes.mockRejectedValueOnce(new ErroApi("Muitas buscas. Aguarde 1 minuto e tente novamente.", 429));
+    abrir();
+    fireEvent.click(screen.getByRole("button", { name: /Comparar/ }));
+    const alerta = await screen.findByRole("alert");
+    expect(within(alerta).getByText("Muitas comparações seguidas")).toBeInTheDocument();
+    expect(within(alerta).queryByText("Cota de consultas esgotada")).not.toBeInTheDocument();
+    expect(within(alerta).queryByRole("link", { name: /Ir para a Busca/ })).not.toBeInTheDocument();
   });
 
   it("janela maior que 7 dias bloqueia o Comparar", async () => {
