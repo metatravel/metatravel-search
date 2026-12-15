@@ -6,6 +6,8 @@ Rate limit via Upstash Redis, com limite e chave próprios por balde (IP ou usu�
 - POST /api/explorar: 6 req/min POR USUÁRIO (sub do token validado; sem token
   válido, por IP). Cada exploração faz até 8 consultas paginadas à fonte e
   gasta a cota diária; anônimo recebe 401 de qualquer forma.
+- POST /api/conexoes: 6 req/min POR USUÁRIO, balde próprio (mesma regra do
+  explorar). Cada comparação faz até 7 consultas paginadas à fonte.
 
 Sem Redis configurado ou com Redis fora do ar, o limite é ignorado:
 indisponibilidade do cache nunca derruba a busca.
@@ -29,6 +31,7 @@ _ROTAS_LIMITADAS = {
     ("POST", "/api/busca"): "busca",
     ("GET", "/api/trips"): "trips",
     ("POST", "/api/explorar"): "explorar",
+    ("POST", "/api/conexoes"): "conexoes",
 }
 
 # balde -> (limite anônimo, limite autenticado), por minuto
@@ -36,12 +39,13 @@ _LIMITES: dict[str, tuple[int, int]] = {
     "busca": (_LIMIT_ANONIMO, _LIMIT_AUTENTICADO),
     "trips": (_LIMIT_ANONIMO, _LIMIT_AUTENTICADO),
     "explorar": (6, 6),
+    "conexoes": (6, 6),
 }
 
 
 # Baldes contados por usuário (sub do token) em vez de por IP: na agência vários
 # cotadores saem pelo mesmo IP. busca e trips seguem por IP.
-_POR_USUARIO = {"explorar"}
+_POR_USUARIO = {"explorar", "conexoes"}
 
 
 def _limite(balde: str, autenticado: bool) -> int:

@@ -6,7 +6,8 @@ vi.mock("@/integrations/supabase/client", () => ({
 }));
 
 import {
-  ErroApi, EXPLORAR_TIMEOUT_MS, buscarPassagens, explorar, normalizarOferta, paraNumero, type ExplorarRequest,
+  ErroApi, EXPLORAR_TIMEOUT_MS, buscarConexoes, buscarPassagens, explorar, normalizarOferta, paraNumero,
+  type ConexoesRequest, type ExplorarRequest,
 } from "@/lib/api";
 
 const req: ExplorarRequest = {
@@ -152,6 +153,82 @@ describe("chamadas à API", () => {
       controller.abort();
       const err = await p;
       expect(err.name).toBe("AbortError");
+    });
+  });
+
+  describe("buscarConexoes()", () => {
+    const reqConexoes: ConexoesRequest = {
+      origens: ["GRU"], destino: "LAX", data_ida: "2027-02-10", cabine: "economica", programas: [], hubs: [], dias_conexao: 1,
+    };
+
+    it("faz POST em /api/conexoes com JSON e Bearer da sessão", async () => {
+      fetchMock.mockResolvedValue(resposta(200, { combinacoes: [] }));
+      await buscarConexoes(reqConexoes);
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(String(url)).toMatch(/\/api\/conexoes$/);
+      expect(init.method).toBe("POST");
+      expect(init.headers.Authorization).toBe("Bearer tok-123");
+      expect(JSON.parse(init.body)).toEqual(reqConexoes);
+    });
+
+    it("normaliza ofertas e Decimal das combinações; truncado ausente vira false", async () => {
+      fetchMock.mockResolvedValue(resposta(200, {
+        origens: ["GRU"], destino: "LAX", hubs: [{ iata: "DFW", cidade: "Dallas", pais: "Estados Unidos" }],
+        direto_por_data: [ofertaBruta], melhor_direto: ofertaBruta,
+        combinacoes: [{
+          hub: "DFW", data_ida: "2027-02-10", dias_conexao: 1, trecho1: ofertaBruta, trecho2: ofertaBruta,
+          custo_total_brl: "2350.00", taxas_informadas: true, direto_mesmo_dia_brl: "4100.00",
+          economia_brl: "1750.00", economia_percentual: 42.7,
+        }],
+        fontes_com_falha: [], cache_hit: false, cota_restante: 950,
+      }));
+      const r = await buscarConexoes(reqConexoes);
+      expect(r.melhor_direto?.custo_total_brl).toBe(1364.45);
+      expect(r.direto_por_data[0].taxas_brl).toBe(732.64);
+      const c = r.combinacoes[0];
+      expect(c.trecho1.custo_total_brl).toBe(1364.45);
+      expect(c.trecho2.taxas_valor).toBe(120.5);
+      expect(c.custo_total_brl).toBe(2350);
+      expect(c.direto_mesmo_dia_brl).toBe(4100);
+      expect(c.economia_brl).toBe(1750);
+      expect(c.economia_percentual).toBe(42.7);
+      expect(r.truncado).toBe(false);
+      expect(r.hubs[0].cidade).toBe("Dallas");
+    });
+
+    it("truncado true e listas ausentes viram listas vazias", async () => {
+      fetchMock.mockResolvedValue(resposta(200, { truncado: true, melhor_direto: null }));
+      const r = await buscarConexoes(reqConexoes);
+      expect(r.truncado).toBe(true);
+      expect(r.combinacoes).toEqual([]);
+      expect(r.direto_por_data).toEqual([]);
+      expect(r.melhor_direto).toBeNull();
+    });
+
+    it("429 vira ErroApi com a mensagem do backend", async () => {
+      const detail = "Cota diária da fonte quase no fim. Tente após 21h (horário de Brasília).";
+      fetchMock.mockResolvedValue(resposta(429, { detail }));
+      const err = await buscarConexoes(reqConexoes).catch((e) => e);
+      expect(err).toBeInstanceOf(ErroApi);
+      expect(err.status).toBe(429);
+      expect(err.message).toBe(detail);
+    });
+
+    it("422 mantém a mensagem do backend (ex.: destino sem região curada)", async () => {
+      fetchMock.mockResolvedValue(resposta(422, { detail: "Destino fora das regiões curadas: informe os hubs." }));
+      const err = await buscarConexoes(reqConexoes).catch((e) => e);
+      expect(err.status).toBe(422);
+      expect(err.message).toMatch(/informe os hubs/);
+    });
+
+    it("passa de 60 s: mensagem própria da comparação", async () => {
+      vi.useFakeTimers();
+      fetchMock.mockImplementation(fetchQueSoTerminaAbortado);
+      const p = buscarConexoes(reqConexoes).catch((e) => e);
+      await vi.advanceTimersByTimeAsync(EXPLORAR_TIMEOUT_MS + 10);
+      const err = await p;
+      expect(err).toBeInstanceOf(ErroApi);
+      expect(err.message).toMatch(/comparação passou de 60 s/);
     });
   });
 });

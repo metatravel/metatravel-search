@@ -23,7 +23,7 @@ export interface OpcaoPrograma {
  * ou clicar fora também fecha.
  */
 export function ProgramasSelect({
-  id, label, opcoes, carregando, erro, onTentarNovamente, selecao, onChange, className,
+  id, label, opcoes, carregando, erro, onTentarNovamente, selecao, onChange, className, acao = "Explorar",
 }: {
   id: string;
   label: string;
@@ -34,6 +34,8 @@ export function ProgramasSelect({
   selecao: string[] | null;
   onChange: (selecao: string[] | null) => void;
   className?: string;
+  /** Botão que aplica a escolha, citado na dica do painel ("A escolha vale ao clicar em …"). */
+  acao?: string;
 }) {
   const [aberto, setAberto] = useState(false);
   const raizRef = useRef<HTMLDivElement>(null);
@@ -138,7 +140,7 @@ export function ProgramasSelect({
         >
           <div className="mb-2 px-1">
             <span className="text-[11px] font-extrabold uppercase tracking-[0.14em] text-marca-viva">Programas</span>
-            <p className="mt-0.5 text-xs text-muted-foreground">Marque um ou mais. A escolha vale ao clicar em Explorar.</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">Marque um ou mais. A escolha vale ao clicar em {acao}.</p>
           </div>
 
           {erro && !opcoes.length ? (

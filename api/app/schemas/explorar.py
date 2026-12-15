@@ -37,6 +37,24 @@ def _sem_duplicados(valores: list[str], campo: str) -> list[str]:
     return valores
 
 
+def normalizar_programas(v: object) -> object:
+    """
+    Slugs de programa em minúsculas, só a-z e _, sem repetidos (validador `before`).
+    Compartilhado com o POST /api/conexoes.
+    """
+    if not isinstance(v, list):
+        return v  # o tipo list[str] do campo recusa
+    normalizados: list[str] = []
+    for p in v:
+        if not isinstance(p, str):
+            raise ValueError("programas deve ser uma lista de slugs")
+        slug = p.strip().lower()
+        if not _SLUG_PROGRAMA.match(slug):
+            raise ValueError(f"slug de programa inválido: {slug[:40]!r} (use só a-z e _)")
+        normalizados.append(slug)
+    return _sem_duplicados(normalizados, "programas")
+
+
 class ExplorarRequest(BaseModel):
     origens: list[CodigoIATA] = Field(..., min_length=1, max_length=MAX_ORIGENS)
     regiao: Optional[str] = Field(default=None, description="Slug de GET /api/regioes; exclusivo com destinos")
@@ -64,17 +82,7 @@ class ExplorarRequest(BaseModel):
     @field_validator("programas", mode="before")
     @classmethod
     def programas_validos(cls, v: object) -> object:
-        if not isinstance(v, list):
-            return v  # o tipo list[str] do campo recusa
-        normalizados: list[str] = []
-        for p in v:
-            if not isinstance(p, str):
-                raise ValueError("programas deve ser uma lista de slugs")
-            slug = p.strip().lower()
-            if not _SLUG_PROGRAMA.match(slug):
-                raise ValueError(f"slug de programa inválido: {slug[:40]!r} (use só a-z e _)")
-            normalizados.append(slug)
-        return _sem_duplicados(normalizados, "programas")
+        return normalizar_programas(v)
 
     @field_validator("regiao", mode="before")
     @classmethod

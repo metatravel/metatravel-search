@@ -125,11 +125,14 @@ async def cota_conhecida(adapters: list[BaseAdapter]) -> Optional[int]:
 
 # ── Fatiamento ───────────────────────────────────────────────────────────────
 
-def _grupos(destinos: list[str]) -> list[tuple[str, ...]]:
-    """Grupos de até 15, equilibrados (20 → 10 + 10), para diluir o risco de truncar."""
+def _grupos(destinos: list[str], maximo: Optional[int] = None) -> list[tuple[str, ...]]:
+    """
+    Grupos de até 15 (ou `maximo`), equilibrados (20 → 10 + 10), para diluir o
+    risco de truncar.
+    """
     if not destinos:
         return []
-    n_grupos = math.ceil(len(destinos) / GRUPO_MAX_DESTINOS)
+    n_grupos = math.ceil(len(destinos) / (maximo or GRUPO_MAX_DESTINOS))
     tamanho = math.ceil(len(destinos) / n_grupos)
     return [tuple(destinos[i:i + tamanho]) for i in range(0, len(destinos), tamanho)]
 
@@ -479,3 +482,11 @@ async def explorar_destinos(
         cota_restante=min(cotas) if cotas else await cota_conhecida(adapters),
         total_ofertas=len(todas),
     )
+
+
+# ── Reaproveitados pelo serviço de conexões (app/services/conexoes.py) ───────
+# Nomes públicos para as mesmas funções; o comportamento do explorar não muda.
+executar_consultas = _executar
+grupos_equilibrados = _grupos
+chave_oferta = _chave_oferta
+cidade_pais = _cidade_pais

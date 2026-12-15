@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { ArrowUpRight, Coins, Compass, History, Home, LogIn, LogOut, Search, Settings2, UserPlus, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Coins, Compass, History, Home, LogIn, LogOut, Route, Search, Settings2, UserPlus, type LucideIcon } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { useCotacoes } from "@/lib/cotacoes";
@@ -18,6 +18,7 @@ const MENU: ItemMenu[] = [
   { to: "/", rotulo: "Início", curto: "Início", icone: Home, exato: true, quando: "sempre" },
   { to: "/busca", rotulo: "Buscar", curto: "Buscar", icone: Search, quando: "sempre" },
   { to: "/explorar", rotulo: "Explorar", curto: "Explorar", icone: Compass, quando: "logado" },
+  { to: "/conexoes", rotulo: "Conexões", curto: "Conexões", icone: Route, quando: "logado", dock: false },
   { to: "/historico", rotulo: "Minhas Buscas", curto: "Buscas", icone: History, quando: "logado" },
   { to: "/cotacoes", rotulo: "Cotações", curto: "Cotações", icone: Coins, quando: "sempre", dock: false },
   { to: "/admin", rotulo: "Administração", curto: "Admin", icone: Settings2, quando: "admin" },
@@ -34,6 +35,7 @@ const LEMAS: Record<string, string> = {
   "/": "Compare passagens em milhas.",
   "/busca": "Buscar passagens",
   "/explorar": "Explorar destinos",
+  "/conexoes": "Direto ou em dois bilhetes",
   "/historico": "Minhas Buscas",
   "/admin": "Administração",
   "/cotacoes": "Cotação do milheiro",

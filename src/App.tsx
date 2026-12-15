@@ -7,6 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import Index from "./pages/Index";
 import Busca from "./pages/Busca";
 import Explorar from "./pages/Explorar";
+import Conexoes from "./pages/Conexoes";
 import Login from "./pages/Login";
 import Cadastro from "./pages/Cadastro";
 import Historico from "./pages/Historico";
@@ -64,6 +65,7 @@ const App = () => (
           <Route path="/" element={<Index />} />
           <Route path="/busca" element={<RequireAuth><Busca /></RequireAuth>} />
           <Route path="/explorar" element={<RequireAuth><Explorar /></RequireAuth>} />
+          <Route path="/conexoes" element={<RequireAuth><Conexoes /></RequireAuth>} />
           <Route path="/login" element={<Login />} />
           <Route path="/cadastro" element={<Cadastro />} />
           <Route path="/definir-senha" element={<DefinirSenha />} />

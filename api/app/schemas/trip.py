@@ -9,8 +9,12 @@ from pydantic import BaseModel
 class Segmento(BaseModel):
     origem: str
     destino: str
-    partida: Optional[str] = None
-    chegada: Optional[str] = None
+    partida: Optional[str] = None   # "HH:MM", horário local do aeroporto de origem
+    chegada: Optional[str] = None   # "HH:MM", horário local do aeroporto de destino
+    # "AAAA-MM-DD" local de cada ponta: voo noturno chega no dia seguinte, e a tela de
+    # Conexões precisa da data para calcular o tempo entre os dois bilhetes.
+    partida_data: Optional[str] = None
+    chegada_data: Optional[str] = None
     numero_voo: Optional[str] = None
     duracao_minutos: Optional[int] = None
     layover_minutos: Optional[int] = None

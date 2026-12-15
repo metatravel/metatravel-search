@@ -131,6 +131,29 @@ def test_mesmos_voos_com_conexao_em_horario_diferente_nao_sao_juntados(cache, mo
     assert len(_detalhar()) == 4
 
 
+def test_voo_noturno_traz_data_local_de_partida_e_de_chegada(cache, monkeypatch):
+    # GRU 23:50 → LIM 06:30 do dia seguinte; LIM 09:10 → MCO 14:00 no mesmo dia da chegada
+    noturno = _trip("n", 50000, 10000, [
+        {**_seg("LA8180", "23:50", "06:30", destino="LIM"),
+         "DepartsAt": "2027-02-01T23:50:00Z", "ArrivesAt": "2027-02-02T06:30:00Z"},
+        {**_seg("LA2470", "09:10", "14:00", origem="LIM"),
+         "DepartsAt": "2027-02-02T09:10:00Z", "ArrivesAt": "2027-02-02T14:00:00Z"},
+    ])
+    _mock(monkeypatch, {"data": [noturno]})
+    [t] = _detalhar()
+    s1, s2 = t.segmentos
+    assert (s1.partida, s1.partida_data, s1.chegada, s1.chegada_data) == ("23:50", "2027-02-01", "06:30", "2027-02-02")
+    assert (s2.partida, s2.partida_data, s2.chegada, s2.chegada_data) == ("09:10", "2027-02-02", "14:00", "2027-02-02")
+    json_seg = t.model_dump(mode="json")["segmentos"][0]
+    assert json_seg["partida"] == "23:50" and json_seg["partida_data"] == "2027-02-01"  # HH:MM inalterado
+
+
+def test_data_do_segmento_invalida_ou_ausente_fica_vazia():
+    for bruto in (None, "", "23:50", "2027-13-01T10:00:00Z", 20270201):
+        assert seats_aero._iso_to_data(bruto) is None
+    assert seats_aero._iso_to_data("2027-02-01T23:50:00") == "2027-02-01"
+
+
 def test_falha_no_trips_cai_no_valor_da_disponibilidade(cache, monkeypatch):
     monkeypatch.setattr(settings, "seats_aero_api_key", "k")
 

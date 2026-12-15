@@ -216,8 +216,14 @@ async function adminFetch(path: string, init?: RequestInit): Promise<Response> {
 export interface Segmento {
   origem: string;
   destino: string;
+  /** "HH:MM", horário local do aeroporto de origem do segmento. */
   partida: string | null;
+  /** "HH:MM", horário local do aeroporto de destino do segmento. */
   chegada: string | null;
+  /** "AAAA-MM-DD" local da partida (opcional: respostas antigas não trazem). */
+  partida_data?: string | null;
+  /** "AAAA-MM-DD" local da chegada; voo noturno chega no dia seguinte. */
+  chegada_data?: string | null;
   numero_voo: string | null;
   duracao_minutos: number | null;
   layover_minutos?: number | null;
@@ -539,7 +545,12 @@ function normalizarExplorar(dados: ExplorarResponse): ExplorarResponse {
   };
 }
 
-export async function explorar(body: ExplorarRequest, signal?: AbortSignal): Promise<ExplorarResponse> {
+/**
+ * POST autenticado com prazo de EXPLORAR_TIMEOUT_MS (que já inclui obter a sessão) e cancelamento
+ * pela tela. Resposta de erro vira ErroApi com o status (429, 422, 504...) e a mensagem do backend;
+ * prazo estourado vira ErroApi(mensagemPrazo, 0); cancelamento pelo chamador propaga o AbortError.
+ */
+async function postComPrazo(caminho: string, body: unknown, mensagemPrazo: string, signal?: AbortSignal): Promise<unknown> {
   const controller = new AbortController();
   let expirou = false;
   const timeout = setTimeout(() => { expirou = true; controller.abort(); }, EXPLORAR_TIMEOUT_MS);
@@ -552,7 +563,7 @@ export async function explorar(body: ExplorarRequest, signal?: AbortSignal): Pro
   try {
     // A sessão (que pode renovar o token pela rede) entra no mesmo prazo e no mesmo cancelamento.
     const authHeaders = await comAbort(getAuthHeaders(), controller.signal);
-    const res = await fetch(`${API_BASE}/explorar`, {
+    const res = await fetch(`${API_BASE}${caminho}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", ...authHeaders },
       body: JSON.stringify(body),
@@ -561,17 +572,128 @@ export async function explorar(body: ExplorarRequest, signal?: AbortSignal): Pro
     if (!res.ok) {
       throw new ErroApi(await lerErro(res), res.status);
     }
-    return normalizarExplorar(await res.json());
+    return await res.json();
   } catch (err: unknown) {
     // DOMException nem sempre é `instanceof Error` (ex.: jsdom); o nome basta.
     if ((err as { name?: unknown } | null)?.name === "AbortError" && expirou) {
-      throw new ErroApi("A exploração passou de 60 s sem resposta. Tente um período menor ou menos destinos.", 0);
+      throw new ErroApi(mensagemPrazo, 0);
     }
     throw err;
   } finally {
     clearTimeout(timeout);
     signal?.removeEventListener("abort", repassarCancelamento);
   }
+}
+
+export async function explorar(body: ExplorarRequest, signal?: AbortSignal): Promise<ExplorarResponse> {
+  const dados = await postComPrazo(
+    "/explorar", body,
+    "A exploração passou de 60 s sem resposta. Tente um período menor ou menos destinos.",
+    signal,
+  );
+  return normalizarExplorar(dados as ExplorarResponse);
+}
+
+// ── Conexões (bilhete separado) ───────────────────────────────────────────────
+
+/** Até quantos dias depois da partida do 1º voo o 2º pode sair: 0, 1 (padrão) ou 2. */
+export type DiasConexao = 0 | 1 | 2;
+
+export interface ConexoesRequest {
+  /** 1 a 3 IATA, sem repetidos. */
+  origens: string[];
+  /** 1 IATA, diferente das origens. */
+  destino: string;
+  data_ida: string;
+  /** Opcional; padrão = data_ida; no máximo data_ida + 6 dias. */
+  data_fim?: string;
+  cabine: string;
+  /** Vazio = todos os programas. */
+  programas?: string[];
+  /** Vazio = automático (região do destino); até 30 IATA, sem destino nem origens. */
+  hubs?: string[];
+  dias_conexao: DiasConexao;
+}
+
+export interface HubConexao {
+  iata: string;
+  cidade: string | null;
+  pais: string | null;
+}
+
+export interface Combinacao {
+  hub: string;
+  /** Data de partida do trecho 1. */
+  data_ida: string;
+  /** 0 = 2º trecho no mesmo dia; 1 ou 2 = dias depois da partida do 1º. */
+  dias_conexao: number;
+  trecho1: Oferta;
+  trecho2: Oferta;
+  /** Soma dos dois trechos; null se algum não tiver valor em R$. */
+  custo_total_brl: number | null;
+  /** Os dois trechos informam taxa. */
+  taxas_informadas: boolean;
+  direto_mesmo_dia_brl: number | null;
+  /** Direto do mesmo dia − total; negativo = conexão mais cara. */
+  economia_brl: number | null;
+  economia_percentual: number | null;
+}
+
+export interface ConexoesResponse {
+  origens: string[];
+  destino: string;
+  data_ida: string;
+  data_fim: string;
+  cabine: string;
+  dias_conexao: number;
+  hubs: HubConexao[];
+  /** Melhor direto de cada data com disponibilidade. */
+  direto_por_data: Oferta[];
+  /** Melhor direto da janela. */
+  melhor_direto: Oferta | null;
+  combinacoes: Combinacao[];
+  fontes_com_falha: string[];
+  cache_hit: boolean;
+  cota_restante: number | null;
+  /** A fonte devolveu mais do que foi possível ler: algumas combinações podem faltar. */
+  truncado: boolean;
+}
+
+/** Decimais chegam como texto ("2350.00"); ofertas passam pelo mesmo normalizador da busca. */
+export function normalizarConexoes(bruta: unknown): ConexoesResponse {
+  const d = (bruta ?? {}) as Record<string, unknown>;
+  const lista = (x: unknown): unknown[] => (Array.isArray(x) ? x : []);
+  return {
+    ...(d as unknown as ConexoesResponse),
+    hubs: lista(d.hubs) as HubConexao[],
+    direto_por_data: lista(d.direto_por_data).map(normalizarOferta),
+    melhor_direto: d.melhor_direto ? normalizarOferta(d.melhor_direto) : null,
+    combinacoes: lista(d.combinacoes).map((bruto) => {
+      const c = bruto as Record<string, unknown>;
+      return {
+        ...(c as unknown as Combinacao),
+        trecho1: normalizarOferta(c.trecho1),
+        trecho2: normalizarOferta(c.trecho2),
+        custo_total_brl: paraNumero(c.custo_total_brl),
+        direto_mesmo_dia_brl: paraNumero(c.direto_mesmo_dia_brl),
+        economia_brl: paraNumero(c.economia_brl),
+        economia_percentual: paraNumero(c.economia_percentual),
+      };
+    }),
+    fontes_com_falha: lista(d.fontes_com_falha) as string[],
+    cota_restante: paraNumero(d.cota_restante),
+    truncado: d.truncado === true,
+  };
+}
+
+/** Direto × dois bilhetes (POST /api/conexoes). Mesmas regras de login, cota, prazo e cancelamento do explorar. */
+export async function buscarConexoes(body: ConexoesRequest, signal?: AbortSignal): Promise<ConexoesResponse> {
+  const dados = await postComPrazo(
+    "/conexoes", body,
+    "A comparação passou de 60 s sem resposta. Tente uma janela menor ou menos hubs.",
+    signal,
+  );
+  return normalizarConexoes(dados);
 }
 
 /**

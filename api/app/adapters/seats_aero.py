@@ -890,6 +890,20 @@ def _iso_to_hhmm(iso: Optional[str]) -> Optional[str]:
     return None
 
 
+def _iso_to_data(iso: Optional[str]) -> Optional[str]:
+    """
+    Extrai AAAA-MM-DD de um datetime ISO 8601 (ex: '2026-05-21T23:45:00Z' → '2026-05-21').
+    O seats.aero manda o horário local do aeroporto (apesar do 'Z'), então a data
+    também é a local: não converte fuso.
+    """
+    if not isinstance(iso, str) or len(iso) < 10:
+        return None
+    try:
+        return date.fromisoformat(iso[:10]).isoformat()
+    except ValueError:
+        return None
+
+
 def _parse_trip_detail(
     flight: dict, avail: dict, cabine: str, idx: int,
     booking_links: Optional[list[BookingLink]] = None,
@@ -919,6 +933,8 @@ def _parse_trip_detail(
             destino=seg.get("DestinationAirport") or avail["destino"],
             partida=_iso_to_hhmm(seg.get("DepartsAt")),
             chegada=_iso_to_hhmm(seg.get("ArrivesAt")),
+            partida_data=_iso_to_data(seg.get("DepartsAt")),
+            chegada_data=_iso_to_data(seg.get("ArrivesAt")),
             numero_voo=seg.get("FlightNumber"),
             duracao_minutos=seg.get("Duration") or None,
             layover_minutos=layover_mins,

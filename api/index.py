@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 
-from app.api import admin, airports, busca, buscas, cotacoes, cron, explorar, health, info, programas, trips
+from app.api import admin, airports, busca, buscas, conexoes, cotacoes, cron, explorar, health, info, programas, trips
 from app.config import settings
 from app.middleware.rate_limit import RateLimitMiddleware
 
@@ -45,6 +45,7 @@ app.include_router(cron.router)
 app.include_router(admin.router)
 app.include_router(trips.router)
 app.include_router(explorar.router)
+app.include_router(conexoes.router)
 
 
 @app.middleware("http")
