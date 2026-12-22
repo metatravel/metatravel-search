@@ -1,4 +1,5 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -118,6 +119,46 @@ describe("RequireAuth com cotacao", () => {
     emitir("INITIAL_SESSION", conta("conta-nova", "cotador"));
     expect(screen.getByText("form: vazio")).toBeInTheDocument();
     expect(localStorage.getItem("mt_dono")).toBe("conta-nova");
+  });
+
+  it("outra conta entrando com a tela aberta: a tela é recriada e o formulário da anterior some", () => {
+    // Imita o Conexões: lê o formulário guardado na montagem e grava a cada mudança.
+    function Form() {
+      const [origem, setOrigem] = useState(() => localStorage.getItem("mt_conexoes_form") ?? "");
+      return (
+        <input
+          aria-label="origem"
+          value={origem}
+          onChange={(e) => {
+            setOrigem(e.target.value);
+            localStorage.setItem("mt_conexoes_form", e.target.value);
+          }}
+        />
+      );
+    }
+    montar(true, "/conexoes", <Form />);
+    emitir("INITIAL_SESSION", conta("a", "cotador"));
+    fireEvent.change(screen.getByLabelText("origem"), { target: { value: "GRU,VCP,REC" } });
+    expect(localStorage.getItem("mt_conexoes_form")).toBe("GRU,VCP,REC");
+
+    emitir("SIGNED_IN", conta("b", "cotador"));
+    expect(screen.getByLabelText("origem")).toHaveValue("");
+    expect(localStorage.getItem("mt_conexoes_form")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("origem"), { target: { value: "CGH" } });
+    expect(localStorage.getItem("mt_conexoes_form")).toBe("CGH");
+    expect(localStorage.getItem("mt_dono")).toBe("b");
+  });
+
+  it("corrida entre abas: o que esta aba gravou depois de a outra marcar a conta nova também é apagado", () => {
+    montar(true, "/conexoes");
+    emitir("INITIAL_SESSION", conta("a", "cotador"));
+    // A outra aba entrou como B e marcou o dono; esta aba (ainda A) grava em seguida.
+    localStorage.setItem("mt_dono", "b");
+    localStorage.setItem("mt_conexoes_form", "rota da conta A");
+    emitir("SIGNED_IN", conta("b", "cotador"));
+    expect(localStorage.getItem("mt_conexoes_form")).toBeNull();
+    expect(localStorage.getItem("mt_dono")).toBe("b");
   });
 
   it("outra conta entrando na mesma aba também limpa o que a anterior guardou", () => {

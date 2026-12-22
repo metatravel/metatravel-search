@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CHAVE_DONO, conferirDonoDosDados, limparDadosLocais } from "./dadosLocais";
 
 const SESSAO_SUPABASE = "sb-fakeproj-auth-token";
@@ -53,5 +53,17 @@ describe("dados do Buscador guardados no navegador", () => {
     expect(localStorage.getItem("mt_conexoes_form")).toBe('{"origens":["GRU"]}');
     expect(sessionStorage.getItem("mt_explorar_ultimo")).toBeNull();
     expect(sessionStorage.getItem(CHAVE_DONO)).toBe("conta-b");
+  });
+
+  describe("remoção que falha", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it("não marca a nova conta como dona se os dados da anterior ficaram", () => {
+      localStorage.setItem(CHAVE_DONO, "conta-a");
+      vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {});
+      conferirDonoDosDados("conta-b");
+      expect(localStorage.getItem("mt_conexoes_form")).toBe('{"origens":["GRU"]}');
+      expect(localStorage.getItem(CHAVE_DONO)).toBe("conta-a");
+    });
   });
 });

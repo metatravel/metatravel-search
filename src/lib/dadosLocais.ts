@@ -17,7 +17,8 @@ function armazenamentos(): Storage[] {
   return lista;
 }
 
-function limpar(s: Storage): void {
+/** Apaga as chaves do Buscador de um storage. Devolve false se alguma ficou. */
+function limpar(s: Storage): boolean {
   try {
     const chaves: string[] = [];
     for (let i = 0; i < s.length; i++) {
@@ -25,8 +26,9 @@ function limpar(s: Storage): void {
       if (k && k.startsWith(PREFIXO)) chaves.push(k);
     }
     chaves.forEach((k) => s.removeItem(k));
+    return chaves.every((k) => s.getItem(k) === null);
   } catch {
-    /* storage indisponível */
+    return false;
   }
 }
 
@@ -45,8 +47,9 @@ export function conferirDonoDosDados(idUsuario: string): void {
   for (const s of armazenamentos()) {
     try {
       if (s.getItem(CHAVE_DONO) === idUsuario) continue;
-      limpar(s);
-      s.setItem(CHAVE_DONO, idUsuario);
+      // Só marca a nova conta como dona se os dados da anterior saíram mesmo;
+      // sem a marca, a próxima conferência tenta limpar de novo.
+      if (limpar(s)) s.setItem(CHAVE_DONO, idUsuario);
     } catch {
       /* storage indisponível */
     }
