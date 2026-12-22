@@ -11,6 +11,7 @@ import AirlineLogo from "@/components/AirlineLogo";
 import TotalBrl from "@/components/TotalBrl";
 import AvisoEstimativa from "@/components/AvisoEstimativa";
 import AvisoReserva from "@/components/AvisoReserva";
+import NumeroVoo from "@/components/NumeroVoo";
 import {
   ErroApi, buscarConexoes, ehCotaEsgotada, fetchTrips, mensagemErro, programasAtivos,
   type Combinacao, type ConexoesRequest, type ConexoesResponse, type DiasConexao, type Oferta, type Trip,
@@ -550,7 +551,14 @@ function ListaVoos({ trips }: { trips: Trip[] }) {
                 )}
               </p>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                <span className="font-mono">{r.voos.length ? r.voos.join(" · ") : "voo sem número"}</span>
+                {r.voos.length
+                  ? r.voos.map((v, i) => (
+                      <span key={`${v}-${i}`}>
+                        {i > 0 && <span aria-hidden="true"> · </span>}
+                        <NumeroVoo numero={v} carriers={t.carriers} />
+                      </span>
+                    ))
+                  : <span className="font-mono">voo sem número</span>}
                 {" "}· {t.paradas === 0 ? "direto" : `${t.paradas} parada${t.paradas > 1 ? "s" : ""}${r.escalas.length ? ` em ${r.escalas.join(", ")}` : ""}`}
               </p>
             </div>
@@ -601,7 +609,7 @@ function SecaoTrecho({ numero, oferta, estado, cabine, onTentarNovamente }: {
           <span className="sr-only"> (abre em nova aba)</span>
         </Link>
       </div>
-      <AvisoReserva programa={oferta.programa} />
+      <AvisoReserva programa={oferta.programa} link={linkReserva} />
       <div className="mt-3 border-t border-border">
         {estado.status === "carregando" ? (
           <div aria-busy="true">
@@ -707,10 +715,14 @@ function ListaPares({ pares }: { pares: ParConexao[] }) {
               <li key={`${p.trecho1.id}-${p.trecho2.id}`} className="grid gap-2 px-4 py-3 sm:grid-cols-[6.5rem_minmax(0,1fr)_auto] sm:items-center sm:gap-4">
                 <span><SeloClasse classe={p.classe} /></span>
                 <p className="min-w-0 text-sm text-noite">
-                  <span className="font-mono font-semibold">{r1.voos[r1.voos.length - 1] ?? "Trecho 1"}</span> chega {horaEData(p.chegada, r1.chegada)}
+                  {r1.voos.length
+                    ? <NumeroVoo numero={r1.voos[r1.voos.length - 1]} carriers={p.trecho1.carriers} className="font-semibold" />
+                    : <span className="font-semibold">Trecho 1</span>} chega {horaEData(p.chegada, r1.chegada)}
                   <span className="mx-1.5 text-muted-foreground" aria-hidden="true">→</span>
                   <span className="sr-only">; </span>
-                  <span className="font-mono font-semibold">{r2.voos[0] ?? "Trecho 2"}</span> sai {horaEData(p.partida, r2.partida)}
+                  {r2.voos.length
+                    ? <NumeroVoo numero={r2.voos[0]} carriers={p.trecho2.carriers} className="font-semibold" />
+                    : <span className="font-semibold">Trecho 2</span>} sai {horaEData(p.partida, r2.partida)}
                 </p>
                 <span className={cn("text-sm font-semibold sm:text-right", p.classe === "inviavel" ? "text-destructive" : "text-noite")}>
                   {descreverEspera(p.minutos)}

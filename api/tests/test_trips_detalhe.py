@@ -302,13 +302,39 @@ def test_modelos_de_link_iguais_aos_do_seats_aero():
 
 
 def test_links_genericos_nao_usam_mais_as_urls_404():
-    """Singapore, TAP e Azul trocaram as URLs que davam 404 (abertas no navegador em 2026-12-11)."""
+    """Singapore trocou a URL que dava 404 (aberta no navegador em 2026-12-11)."""
     L = seats_aero._BOOKING_LINKS
     assert L["singapore"] == "https://www.singaporeair.com/en_UK/br/home/"
-    assert L["tap"] == "https://www.flytap.com/pt_br/passagens-milhas"
-    assert L["azul"] == "https://www.voeazul.com.br/br/pt/home"
-    for antigo in ("plan-travel/book-a-flight", "miles-points/use-miles", "tudo-azul/compra-com-pontos"):
+    for antigo in ("plan-travel/book-a-flight", "miles-points/use-miles", "tudo-azul/compra-com-pontos",
+                   "pt_br/passagens-milhas"):
         assert not any(antigo in v for v in L.values())
+
+
+def test_links_da_azul_e_da_tap_abrem_a_busca_preenchida():
+    """Formatos abertos no navegador em 2026-12-22: Azul em pontos (data MM/DD/AAAA), TAP em DD.MM.AAAA."""
+    from datetime import date
+    from urllib.parse import parse_qs, urlparse
+    azul = seats_aero._build_link_data("azul", "VCP", "FLL", date(2027, 2, 10))
+    q = parse_qs(urlparse(azul).query)
+    assert azul.startswith("https://www.voeazul.com.br/br/pt/home/selecao-voo?")
+    assert q["c[0].ds"] == ["VCP"] and q["c[0].as"] == ["FLL"] and q["c[0].std"] == ["02/10/2027"]
+    assert q["cc"] == ["PTS"]
+    tap = seats_aero._build_link_data("tap", "GRU", "LIS", date(2027, 2, 10))
+    q = parse_qs(urlparse(tap).query)
+    assert tap.startswith("https://booking.flytap.com/booking/flights/deeplink?")
+    assert q["origin"] == ["GRU"] and q["destination"] == ["LIS"] and q["depDate"] == ["10.02.2027"]
+    assert q["flightWithMiles"] == ["true"]
+
+
+def test_link_generico_da_azul_e_da_tap_ganha_a_rota():
+    f = seats_aero._link_com_rota
+    azul = f("https://www.voeazul.com.br/br/pt/home", "VCP", "FLL", "2027-02-10", "economica")
+    assert "c[0].ds=VCP" in azul and "c[0].as=FLL" in azul
+    tap = f("https://www.flytap.com/pt-br/", "GRU", "LIS", "2027-02-10", "economica")
+    assert "origin=GRU" in tap and "destination=LIS" in tap
+    # o Azul Pelo Mundo já leva a rota no caminho e fica como veio
+    apm = "https://azulpelomundo.voeazul.com.br/flights/OW/GRU/IAH/-/-/2027-02-10/-/1/0/0/0/0/ALL/F/ECONOMY/-/-/-/-/A/-"
+    assert f(apm, "GRU", "IAH", "2027-02-10", "economica") == apm
 
 
 def test_link_generico_nao_confunde_dominio_com_rota():

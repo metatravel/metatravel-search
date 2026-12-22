@@ -7,6 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import Modal from "@/components/Modal";
 import AvisoReserva from "@/components/AvisoReserva";
+import NumeroVoo from "@/components/NumeroVoo";
+import { iataDoVoo } from "@/lib/cias";
 import AvisoEstimativa from "@/components/AvisoEstimativa";
 import AeroportosInput from "@/components/AeroportosInput";
 import AirlineLogo from "@/components/AirlineLogo";
@@ -26,7 +28,7 @@ import { formatMilhas, formatRelativeTime } from "@/lib/formato";
 import { urlLogoIata } from "@/lib/logos";
 import { CIA_PARCEIRA, urlAzulPeloMundo } from "@/lib/azulPeloMundo";
 import { groupOfertas, type ResultRow } from "@/lib/ofertas";
-import { CABINE_LABELS, CABINES_ORDER, PROGRAM_IATA, PROGRAM_NAMES, type Cabine } from "@/lib/programas";
+import { CABINE_LABELS, CABINES_ORDER, PROGRAM_IATA, PROGRAM_NAMES, nomePrograma, type Cabine } from "@/lib/programas";
 import { cn } from "@/lib/utils";
 import { computeTotalBrl, ehParcial, faixaValor, formatBRL, valorDoVoo } from "@/lib/valor";
 
@@ -84,11 +86,6 @@ function formatDuration(mins: number | null): string {
   return h > 0 ? `${h}h${m > 0 ? ` ${m}min` : ""}` : `${m}min`;
 }
 
-function flightIata(num: string | null): string | null {
-  if (!num) return null;
-  const m = num.match(/^([A-Z0-9]{2})\d/);
-  return m ? m[1] : null;
-}
 
 function layoverMinutes(arr: string, dep: string): number {
   const [ah, am] = arr.split(":").map(Number);
@@ -194,7 +191,7 @@ function TripCard({
 
   const operatingIatas: string[] = trip.airlines?.length
     ? trip.airlines
-    : [...new Set(trip.segmentos.map((s) => flightIata(s.numero_voo)).filter(Boolean) as string[])];
+    : [...new Set(trip.segmentos.map((s) => iataDoVoo(s.numero_voo)).filter(Boolean) as string[])];
 
   const taxasStr = Number(trip.taxas_valor) > 0
     ? (trip.taxas_moeda === "BRL"
@@ -227,7 +224,7 @@ function TripCard({
             {nextDay && <span className="text-xs font-bold text-laranja">+1d</span>}
           </p>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-            {firstFlightNum && <span className="font-mono">{firstFlightNum}</span>}
+            {firstFlightNum && <NumeroVoo numero={firstFlightNum} carriers={trip.carriers} />}
             {trip.duracao_minutos && (
               <>{firstFlightNum && <span className="opacity-40">|</span>}
                 <span className="inline-flex items-center gap-1"><Clock className="h-3.5 w-3.5" aria-hidden="true" />{formatDuration(trip.duracao_minutos)}</span>
@@ -277,7 +274,7 @@ function TripCard({
         <div className="mt-3 overflow-hidden rounded-2xl bg-white/70 text-xs shadow-afundado sm:ml-[50px]">
           {trip.segmentos.length > 0 ? (
             trip.segmentos.map((seg, i) => {
-              const segIata = flightIata(seg.numero_voo);
+              const segIata = iataDoVoo(seg.numero_voo);
               const nextSeg = trip.segmentos[i + 1];
               const isLast = i === trip.segmentos.length - 1;
               const layoverMins = seg.layover_minutos ??
@@ -294,7 +291,7 @@ function TripCard({
                     )}
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
                       <SegmentLogo iata={segIata} className={LOGO_MINI} />
-                      {seg.numero_voo && <span className="font-mono font-semibold text-foreground">{seg.numero_voo}</span>}
+                      {seg.numero_voo && <NumeroVoo numero={seg.numero_voo} carriers={trip.carriers} className="font-semibold text-foreground" />}
                       {seg.duracao_minutos && (
                         <><span className="opacity-40">|</span>
                           <span className="inline-flex items-center gap-1"><Clock className="h-3 w-3" aria-hidden="true" />{formatDuration(seg.duracao_minutos)}</span>
@@ -513,7 +510,7 @@ function DetailModal({
               </a>
             )}
           </div>
-          {!estimada && <AvisoReserva programa={row.programa} />}
+          {!estimada && <AvisoReserva programa={row.programa} link={bookingLink} />}
         </div>
         <div className="grid flex-shrink-0 grid-cols-4 border-y border-border text-center">
           {CABINES_ORDER.map((c) => {
@@ -1637,6 +1634,7 @@ const Busca = () => {
                                     <div className="inline-flex flex-col items-start gap-1">
                                       {info.link_reserva ? (
                                         <a href={info.link_reserva} target="_blank" rel="noopener noreferrer" className="rounded-[9px]"
+                                          title={row.estimada ? undefined : `Abre o site ${nomePrograma(row.programa)} já com rota e data. Entre antes na sua conta.`}
                                           aria-label={row.estimada ? `Cerca de ${info.milhas.toLocaleString("pt-BR")} pontos, valor estimado: conferir no Azul Pelo Mundo` : undefined}>
                                           <span className={cn(classePts, "cursor-pointer transition-[filter] hover:brightness-110")}>
                                             {row.estimada && "≈ "}{info.milhas.toLocaleString("pt-BR")} pts
