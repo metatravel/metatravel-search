@@ -21,10 +21,13 @@ vi.mock("@/lib/cotacoes", () => ({ useCotacoes: () => ({ cotacoes: null, loading
 import AppShell from "@/components/mt/AppShell";
 
 function montar(rota = "/") {
+  // Como no index.html: a aplicação vive dentro de #root (o inert é aplicado aos filhos dele).
+  const root = document.createElement("div"); root.id = "root"; document.body.appendChild(root);
   return render(
     <MemoryRouter initialEntries={[rota]}>
       <AppShell><p>conteúdo</p></AppShell>
     </MemoryRouter>,
+    { container: root },
   );
 }
 
@@ -32,6 +35,7 @@ describe("barra inferior e folha Mais (celular)", () => {
   beforeEach(() => {
     m.sessao = { user: { id: "a", app_metadata: { role: "admin" } } };
     m.signOut.mockClear();
+    document.getElementById("root")?.remove();
   });
 
   it("a barra tem Início, Buscar, Explorar, Conexões e Mais; o resto fica na folha", () => {
@@ -45,7 +49,9 @@ describe("barra inferior e folha Mais (celular)", () => {
     expect(folha).toHaveTextContent("Cotações");
     expect(folha).toHaveTextContent("Administração");
     expect(folha).toHaveTextContent("Sair da conta");
-    expect(document.getElementById("conteudo")).toHaveAttribute("inert");
+    expect(screen.getByRole("navigation", { name: "Menu principal (celular)" })).toHaveAttribute("inert");
+    expect(screen.getByRole("banner").closest("#root > *")).toHaveAttribute("inert");
+    expect(folha.closest("#root > *")).not.toHaveAttribute("inert");
   });
 
   it("abre com o foco no primeiro item, prende o Tab e devolve o foco ao botão ao fechar", () => {
@@ -64,7 +70,7 @@ describe("barra inferior e folha Mais (celular)", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(document.activeElement).toBe(botao);
-    expect(document.getElementById("conteudo")).not.toHaveAttribute("inert");
+    expect(screen.getByRole("navigation", { name: "Menu principal (celular)" })).not.toHaveAttribute("inert");
     expect(document.body.style.overflow).toBe("");
   });
 

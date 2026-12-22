@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { ArrowUpRight, Coins, Compass, History, Home, LogIn, LogOut, MoreHorizontal, Route, Search, Settings2, UserPlus, X, type LucideIcon } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
@@ -118,14 +118,16 @@ function FolhaMais({ itens, aberta, fechar, user, sair, devolverFoco }: {
     document.addEventListener("keydown", tecla);
     const antes = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    const principal = document.getElementById("conteudo");
-    principal?.setAttribute("inert", "");
+    // Modal de verdade: tudo fora da folha (cabeçalho, conteúdo, rodapé, barra) fica inerte.
+    const fora = [...document.querySelectorAll<HTMLElement>("body > #root > *:not(.mt-folha-fundo)")];
+    fora.forEach((el) => el.setAttribute("inert", ""));
     const gatilho = devolverFoco.current;
     return () => {
       document.removeEventListener("keydown", tecla);
       document.body.style.overflow = antes;
-      principal?.removeAttribute("inert");
-      gatilho?.focus();
+      fora.forEach((el) => el.removeAttribute("inert"));
+      // Devolve o foco ao botão só se ele estiver visível (no desktop a barra some).
+      if (gatilho && getComputedStyle(gatilho).display !== "none" && getComputedStyle(gatilho.parentElement as Element).display !== "none") gatilho.focus();
     };
   }, [aberta, fechar, devolverFoco]);
   if (!aberta) return null;
@@ -191,7 +193,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const naFolha = itens.filter((i) => i.dock === false);
   const [maisAberto, setMaisAberto] = useState(false);
   const botaoMais = useRef<HTMLButtonElement>(null);
-  const fecharMais = () => setMaisAberto(false);
+  const fecharMais = useCallback(() => setMaisAberto(false), []);
   // Navegou (por qualquer caminho): a folha fecha.
   useEffect(() => { setMaisAberto(false); }, [pathname]);
   // Tela cresceu até o desktop (onde a barra some): a folha fecha para não travar a rolagem.
