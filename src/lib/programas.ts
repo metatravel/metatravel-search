@@ -117,6 +117,16 @@ export function paginaResgate(slug: string | null | undefined, link: string | nu
       return null;
     }
   }
-  const semBarra = (u: string) => u.replace(/\/+$/, "");
-  return semBarra(pagina) === semBarra(link) ? null : pagina;
+  // O link já é essa página e não leva busca nenhuma (ex.: home da Singapore):
+  // não há alternativa a oferecer. Se o link leva a busca nos parâmetros, a mesma
+  // página sem eles (formulário vazio) é o plano B (ex.: Smiles).
+  try {
+    const a = new URL(pagina);
+    const b = new URL(link);
+    const caminho = (u: URL) => u.pathname.replace(/\/+$/, "");
+    if (a.origin === b.origin && caminho(a) === caminho(b) && !b.search) return null;
+  } catch {
+    return null;
+  }
+  return pagina;
 }

@@ -23,6 +23,11 @@ describe("avisoReserva", () => {
 });
 
 describe("paginaResgate", () => {
+  it("link com a busca nos parâmetros: a mesma página vazia é o plano B", () => {
+    expect(paginaResgate("smiles", "https://www.smiles.com.br/mfe/emissao-passagem/?originAirport=GRU")).toBe(
+      "https://www.smiles.com.br/mfe/emissao-passagem/",
+    );
+  });
   it("usa a página do programa quando cadastrada", () => {
     expect(paginaResgate("smiles", "https://www.smiles.com.br/mfe/emissao-passagem/?originAirport=GRU")).toBe(
       "https://www.smiles.com.br/mfe/emissao-passagem/",
@@ -35,6 +40,9 @@ describe("paginaResgate", () => {
   });
   it("nada quando o link já é a página inicial, quando não há link ou o link é inválido", () => {
     expect(paginaResgate("singapore", "https://www.singaporeair.com/")).toBeNull();
+    // o link já é a página (com ou sem barra final e âncora) e não leva busca
+    expect(paginaResgate("livelo", "https://www.livelo.com.br/#topo")).toBeNull();
+    expect(paginaResgate("lifemiles", "https://www.lifemiles.com/fly/find/")).toBeNull();
     expect(paginaResgate("smiles", null)).toBeNull();
     expect(paginaResgate("emirates", "não é url")).toBeNull();
   });

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { iataDoVoo, nomeCia } from "@/lib/cias";
 import { cn } from "@/lib/utils";
@@ -14,6 +14,11 @@ export function NumeroVoo({ numero, carriers, className }: {
   className?: string;
 }) {
   const [aberto, setAberto] = useState(false);
+  // Tipo do último ponteiro: com mouse o balão já abriu no hover e o clique o mantém;
+  // com toque (ou Enter/Espaço do teclado) o clique alterna.
+  const ponteiro = useRef<string>("");
+  // Estado antes do toque: o gatilho do Radix fecha o balão no pointerdown, antes do clique.
+  const abertoAntes = useRef(false);
   const nome = nomeCia(iataDoVoo(numero), carriers);
   if (!nome) return <span className={cn("font-mono", className)}>{numero}</span>;
   const texto = `Voando ${nome}`;
@@ -22,10 +27,17 @@ export function NumeroVoo({ numero, carriers, className }: {
       <TooltipTrigger asChild>
         <button
           type="button"
+          onPointerDown={(e) => {
+            ponteiro.current = e.pointerType || "toque";
+            abertoAntes.current = aberto;
+          }}
           onClick={(e) => {
-            // O gatilho do Radix fecha o balão no clique; aqui o clique alterna (toque no celular).
+            // O gatilho do Radix fecha o balão no clique; aqui não: com mouse fica aberto,
+            // com toque ou teclado alterna (no celular não existe "passar o mouse").
             e.preventDefault();
-            setAberto((v) => !v);
+            const antes = ponteiro.current ? abertoAntes.current : aberto;
+            setAberto(ponteiro.current === "mouse" ? true : !antes);
+            ponteiro.current = "";
           }}
           className={cn(
             "inline cursor-help rounded-sm font-mono underline decoration-dotted decoration-from-font underline-offset-2",

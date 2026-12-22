@@ -6,7 +6,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import Modal from "@/components/Modal";
-import AvisoReserva from "@/components/AvisoReserva";
+import AvisoReserva, { AvisoLoginProgramas } from "@/components/AvisoReserva";
 import NumeroVoo from "@/components/NumeroVoo";
 import { iataDoVoo } from "@/lib/cias";
 import AvisoEstimativa from "@/components/AvisoEstimativa";
@@ -358,6 +358,9 @@ function TripCard({
       {/* Opções de reserva */}
       {showBooking && trip.booking_links && trip.booking_links.length > 0 && (
         <ul className="mt-3 overflow-hidden rounded-2xl bg-white/70 text-xs shadow-afundado sm:ml-[50px]">
+          <li className="px-4 pb-2 pt-3">
+            <AvisoLoginProgramas />
+          </li>
           {trip.booking_links.map((bl, i) => {
             const cleanLabel = bl.label.replace(/^Book via /i, "");
             const slug = labelToProgSlug(bl.label);
@@ -1522,6 +1525,7 @@ const Busca = () => {
           </div>
 
           <AvisoEstimativa className="px-1" />
+          {rowsReais.length > 0 && <AvisoLoginProgramas className="px-1" />}
 
           {visao === "melhor_preco" && rowsReais.length > 0 ? (
             // Mesmo com os filtros zerando tudo, o calendário mostra as datas como "fora dos filtros".
@@ -1634,7 +1638,7 @@ const Busca = () => {
                                     <div className="inline-flex flex-col items-start gap-1">
                                       {info.link_reserva ? (
                                         <a href={info.link_reserva} target="_blank" rel="noopener noreferrer" className="rounded-[9px]"
-                                          title={row.estimada ? undefined : `Abre o site ${nomePrograma(row.programa)} já com rota e data. Entre antes na sua conta.`}
+                                          title={row.estimada ? undefined : `Abre o site ${nomePrograma(row.programa)}. Entre antes na sua conta.`}
                                           aria-label={row.estimada ? `Cerca de ${info.milhas.toLocaleString("pt-BR")} pontos, valor estimado: conferir no Azul Pelo Mundo` : undefined}>
                                           <span className={cn(classePts, "cursor-pointer transition-[filter] hover:brightness-110")}>
                                             {row.estimada && "≈ "}{info.milhas.toLocaleString("pt-BR")} pts

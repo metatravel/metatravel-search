@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import AvisoReserva from "./AvisoReserva";
+import AvisoReserva, { AvisoLoginProgramas } from "./AvisoReserva";
 
 const LINK_SMILES = "https://www.smiles.com.br/mfe/emissao-passagem/?originAirport=GRU&destinationAirport=JFK";
 
@@ -36,5 +36,12 @@ describe("AvisoReserva", () => {
     expect(screen.getByRole("note")).not.toHaveTextContent("Entre antes");
     rerender(<AvisoReserva programa="united" compacto />);
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it("linha geral para listas com vários programas pede login em cada um", () => {
+    render(<AvisoLoginProgramas />);
+    expect(screen.getByRole("note")).toHaveTextContent(
+      "Os links abrem o site de cada programa. Entre antes na sua conta de cada um neste navegador: sem login, o site pode parar na tela de entrada.",
+    );
   });
 });

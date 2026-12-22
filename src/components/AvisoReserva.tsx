@@ -64,4 +64,20 @@ export function AvisoReserva({ programa, link, compacto = false, className }: {
   );
 }
 
+/**
+ * Linha única para listas com links de vários programas (tabela de resultados,
+ * "Opções de reserva"): cada link abre o site do programa, e o login é na conta dele.
+ */
+export function AvisoLoginProgramas({ className }: { className?: string }) {
+  return (
+    <p role="note" className={cn("flex items-start gap-1.5 text-xs leading-snug text-muted-foreground", className)}>
+      <LogIn className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <span>
+        Os links abrem o site de cada programa. <strong className="font-semibold text-noite">Entre antes na sua conta de cada um</strong> neste
+        navegador: sem login, o site pode parar na tela de entrada.
+      </span>
+    </p>
+  );
+}
+
 export default AvisoReserva;
