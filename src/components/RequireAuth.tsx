@@ -5,6 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmBreve } from "@/components/mt/EmBreve";
 import { podeCotar } from "@/lib/permissao";
+import { conferirDonoDosDados } from "@/lib/dadosLocais";
 
 type Estado = "verificando" | "autenticado" | "anonimo";
 
@@ -29,6 +30,8 @@ const RequireAuth = ({ children, cotacao = false }: { children: ReactNode; cotac
     // persistida logo ao assinar, e depois cada mudança (login, logout, refresh).
     // Não combinamos com getSession() para não disputar o estado entre duas promessas.
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      // Antes de a tela protegida ler o navegador: dados de outra conta são apagados.
+      if (session?.user) conferirDonoDosDados(session.user.id);
       setUsuario(session?.user ?? null);
       setEstado(session ? "autenticado" : "anonimo");
     });

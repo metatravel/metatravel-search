@@ -4,6 +4,7 @@ import { ArrowUpRight, Coins, Compass, History, Home, LogIn, LogOut, Route, Sear
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { useCotacoes } from "@/lib/cotacoes";
+import { limparDadosLocais } from "@/lib/dadosLocais";
 import { ICONES_ECOSSISTEMA, LOGOTIPO, MARCA } from "./marca";
 
 type ItemMenu = {
@@ -98,6 +99,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const itens = MENU.filter((i) => i.quando === "sempre" || (i.quando === "logado" && user) || (i.quando === "admin" && admin));
 
   const sair = async () => {
+    // Formulários e resultados guardados são da conta que está saindo.
+    limparDadosLocais();
     await supabase.auth.signOut();
     navigate("/");
   };
