@@ -10,7 +10,7 @@ const POR_CODIGO: Record<string, string> = {
   email_not_confirmed: "Confirme seu e-mail antes de entrar. O link está na mensagem que enviamos (veja também o spam).",
   user_already_exists: "Este e-mail já tem conta. Entre ou use \"Esqueci minha senha\".",
   email_exists: "Este e-mail já tem conta. Entre ou use \"Esqueci minha senha\".",
-  weak_password: "Senha fraca. Use pelo menos 8 caracteres, misturando letras e números.",
+  weak_password: "Senha fraca. Escolha uma senha mais longa e difícil de adivinhar.",
   email_address_invalid: "E-mail inválido. Confira o endereço digitado.",
   over_email_send_rate_limit: "Muitos e-mails enviados em pouco tempo. Aguarde alguns minutos e tente de novo.",
   over_request_rate_limit: "Muitas tentativas seguidas. Aguarde alguns minutos e tente de novo.",
@@ -24,13 +24,15 @@ const POR_TEXTO: Array<[RegExp, string]> = [
   [/already registered/i, POR_CODIGO.user_already_exists],
   [/error sending .*email/i, "Não conseguimos enviar o e-mail agora. Tente de novo em alguns minutos."],
   [/rate limit/i, POR_CODIGO.over_request_rate_limit],
-  [/password should be at least/i, POR_CODIGO.weak_password],
 ];
 
 export function traduzirErroAuth(erro: ErroAuth | null | undefined): string {
   if (!erro) return "Algo deu errado. Tente de novo.";
-  if (erro.code && POR_CODIGO[erro.code]) return POR_CODIGO[erro.code];
   const texto = erro.message ?? "";
+  // O mínimo de caracteres vem do servidor; repetimos o número que ele mandou.
+  const minimo = texto.match(/password should be at least (\d+) characters/i);
+  if (minimo) return `A senha precisa ter pelo menos ${minimo[1]} caracteres.`;
+  if (erro.code && POR_CODIGO[erro.code]) return POR_CODIGO[erro.code];
   for (const [padrao, traducao] of POR_TEXTO) {
     if (padrao.test(texto)) return traducao;
   }

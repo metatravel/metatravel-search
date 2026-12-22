@@ -6,8 +6,11 @@ import type { User } from "@supabase/supabase-js";
  * serviço, o usuário não edita. Aqui a regra só decide o que a tela mostra;
  * quem barra de verdade é a API, que responde 403.
  *
- * Diferença conhecida: um admin listado apenas em ADMIN_USER_IDS, sem papel no
- * app_metadata, apareceria aqui como sem liberação. O admin atual tem o papel.
+ * Mantenha igual a ROLES_COTACAO na Vercel (hoje "cotador,admin"). Diferença
+ * conhecida: um admin listado só em ADMIN_USER_IDS, sem papel no app_metadata,
+ * apareceria aqui como sem liberação. O admin atual tem o papel (conferido em
+ * 22/12/2026). Se um dia divergir, a pessoa vê "em breve" e a API continua
+ * sendo quem decide.
  */
 const PAPEIS_COTACAO = new Set(["cotador", "admin"]);
 
