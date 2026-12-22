@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { UserPlus } from "lucide-react";
 import { CartaoAcesso } from "@/components/mt/pecas";
+import { traduzirErroAuth } from "@/lib/errosAuth";
 
 const Cadastro = () => {
   const navigate = useNavigate();
@@ -24,9 +25,9 @@ const Cadastro = () => {
     });
     setLoading(false);
     if (error) {
-      toast.error(error.message);
+      toast.error(traduzirErroAuth(error));
     } else {
-      toast.success("Conta criada! Verifique seu e-mail para confirmar.");
+      toast.success("Conta criada! Enviamos um link de confirmação para o seu e-mail.");
       navigate("/login");
     }
   };
@@ -43,6 +44,9 @@ const Cadastro = () => {
         </p>
       }
     >
+      <p role="note" className="mt-aviso mb-5 text-sm leading-relaxed">
+        As cotações do Buscador serão liberadas em breve. Crie sua conta agora e use o mesmo e-mail e senha quando abrirem.
+      </p>
       <form onSubmit={handleSignup} className="space-y-4">
         <div>
           <Label htmlFor="email" className="mb-1.5 block">E-mail</Label>

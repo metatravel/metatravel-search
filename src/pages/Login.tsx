@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { LogIn } from "lucide-react";
 import { CartaoAcesso } from "@/components/mt/pecas";
+import { traduzirErroAuth } from "@/lib/errosAuth";
 
 const Login = () => {
   const navigate = useNavigate();
@@ -27,7 +28,7 @@ const Login = () => {
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
       redirectTo: `${window.location.origin}/definir-senha`,
     });
-    if (error) toast.error(error.message);
+    if (error) toast.error(traduzirErroAuth(error));
     else toast.success("Se o e-mail estiver cadastrado, você receberá o link para definir a senha.");
   };
 
@@ -37,7 +38,7 @@ const Login = () => {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     setLoading(false);
     if (error) {
-      toast.error(error.message);
+      toast.error(traduzirErroAuth(error));
     } else {
       toast.success("Login realizado!");
       navigate(destinoAposLogin, { replace: true });

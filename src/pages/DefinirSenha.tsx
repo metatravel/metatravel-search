@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 import { KeyRound, LogIn } from "lucide-react";
 import { CartaoAcesso } from "@/components/mt/pecas";
+import { traduzirErroAuth } from "@/lib/errosAuth";
 
 /**
  * Define (ou redefine) a senha de um usuário que chegou por link de convite
@@ -50,7 +51,7 @@ const DefinirSenha = () => {
     const { error } = await supabase.auth.updateUser({ password: senha });
     setLoading(false);
     if (error) {
-      toast.error(error.message);
+      toast.error(traduzirErroAuth(error));
       return;
     }
     toast.success("Senha definida. Você já está conectado.");

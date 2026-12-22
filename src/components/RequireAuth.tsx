@@ -1,7 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
+import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { Skeleton } from "@/components/ui/skeleton";
+import { EmBreve } from "@/components/mt/EmBreve";
+import { podeCotar } from "@/lib/permissao";
 
 type Estado = "verificando" | "autenticado" | "anonimo";
 
@@ -11,9 +14,14 @@ type Estado = "verificando" | "autenticado" | "anonimo";
  * para que o login volte para onde o usuário queria ir.
  * Se a sessão cair enquanto a tela está aberta (logout em outra aba, token expirado),
  * o usuário é mandado para o login também.
+ *
+ * Com `cotacao`, a rota também exige o papel de cotador (ou admin); quem está
+ * logado sem ele vê o aviso de "em breve" no lugar da tela. Quando o papel muda
+ * e o token é renovado, a tela aparece sem precisar sair e entrar de novo.
  */
-const RequireAuth = ({ children }: { children: ReactNode }) => {
+const RequireAuth = ({ children, cotacao = false }: { children: ReactNode; cotacao?: boolean }) => {
   const [estado, setEstado] = useState<Estado>("verificando");
+  const [usuario, setUsuario] = useState<User | null>(null);
   const location = useLocation();
 
   useEffect(() => {
@@ -21,6 +29,7 @@ const RequireAuth = ({ children }: { children: ReactNode }) => {
     // persistida logo ao assinar, e depois cada mudança (login, logout, refresh).
     // Não combinamos com getSession() para não disputar o estado entre duas promessas.
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setUsuario(session?.user ?? null);
       setEstado(session ? "autenticado" : "anonimo");
     });
     return () => subscription.unsubscribe();
@@ -45,6 +54,8 @@ const RequireAuth = ({ children }: { children: ReactNode }) => {
     const from = `${location.pathname}${location.search}`;
     return <Navigate to="/login" replace state={{ from }} />;
   }
+
+  if (cotacao && !podeCotar(usuario)) return <EmBreve />;
 
   return <>{children}</>;
 };

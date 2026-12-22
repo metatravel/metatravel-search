@@ -137,7 +137,7 @@ async def require_cotador(
     if not pode_cotar(payload):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Sua conta não tem permissão para cotar. Peça liberação ao administrador.",
+            detail="As cotações ainda não foram liberadas para a sua conta. Em breve elas abrem por aqui.",
         )
     return UUID(payload["sub"])
 
