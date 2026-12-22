@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { AlertTriangle, ExternalLink, LogIn } from "lucide-react";
 import { avisoReserva, avisoReservaEhAlerta, nomePrograma, paginaResgate } from "@/lib/programas";
 import { cn } from "@/lib/utils";
@@ -12,6 +13,18 @@ import { cn } from "@/lib/utils";
  *
  * Compacto: só a dica do programa, numa linha, para listas com vários programas.
  */
+/** true a partir de 640px (sm): ali o aviso fica sempre aberto. */
+function useTelaLarga(): boolean {
+  const [larga, setLarga] = useState(() => typeof window !== "undefined" && window.matchMedia("(min-width: 640px)").matches);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 640px)");
+    const f = () => setLarga(mq.matches);
+    mq.addEventListener("change", f);
+    return () => mq.removeEventListener("change", f);
+  }, []);
+  return larga;
+}
+
 export function AvisoReserva({ programa, link, compacto = false, className }: {
   programa: string | null | undefined;
   /** Link de reserva mostrado ao lado; usado para a página de resgate. */
@@ -21,6 +34,8 @@ export function AvisoReserva({ programa, link, compacto = false, className }: {
 }) {
   const dica = avisoReserva(programa, compacto);
   const alerta = avisoReservaEhAlerta(programa);
+  const larga = useTelaLarga();
+  const [aberto, setAberto] = useState(false);
 
   if (compacto) {
     if (!dica) return null;
@@ -35,31 +50,36 @@ export function AvisoReserva({ programa, link, compacto = false, className }: {
   if (!programa) return null;
   const nome = nomePrograma(programa);
   const resgate = paginaResgate(programa, link);
+  // No celular só a primeira linha fica à vista e o resto abre em "mais"; no desktop (sm+) fica sempre aberto.
   return (
     <div role="note" className={cn("mt-aviso mt-3 !block !px-3.5 !py-2.5 text-[13px]", alerta && "mt-aviso--alerta", className)}>
-      <p className="flex items-start gap-2">
-        <LogIn className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-        <span>
-          <strong className="font-bold">Entre antes na sua conta {nome}</strong> neste navegador. Sem login, o site
-          pode parar na tela de entrada ou mostrar o preço em dinheiro no lugar das milhas.
-        </span>
-      </p>
-      {dica && (
-        <p className="mt-1.5 flex items-start gap-2">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span>{dica}</span>
-        </p>
-      )}
-      {resgate && (
-        <p className="mt-1.5 pl-6">
-          Se o link não abrir a busca:{" "}
-          <a href={resgate} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold underline underline-offset-2 hover:text-marca-viva">
-            página de resgate do {nome}
-            <ExternalLink className="h-3 w-3" aria-hidden="true" />
-            <span className="sr-only"> (abre em nova aba)</span>
-          </a>
-        </p>
-      )}
+      <details className="group" open={larga || aberto} onToggle={(e) => { if (!larga) setAberto((e.currentTarget as HTMLDetailsElement).open); }}>
+        <summary className="flex cursor-pointer items-start gap-2 sm:pointer-events-none [&::-webkit-details-marker]:hidden">
+          <LogIn className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            <strong className="font-bold">Entre antes na sua conta {nome}</strong> neste navegador.
+            <span className="hidden sm:inline"> Sem login, o site pode parar na tela de entrada ou mostrar o preço em dinheiro no lugar das milhas.</span>
+          </span>
+          <span className="shrink-0 text-xs font-semibold underline underline-offset-2 group-open:hidden sm:hidden">{alerta || dica ? "atenção" : "mais"}</span>
+        </summary>
+        <p className="mt-1.5 pl-6 sm:hidden">Sem login, o site pode parar na tela de entrada ou mostrar o preço em dinheiro no lugar das milhas.</p>
+        {dica && (
+          <p className="mt-1.5 flex items-start gap-2">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>{dica}</span>
+          </p>
+        )}
+        {resgate && (
+          <p className="mt-1.5 pl-6">
+            Se o link não abrir a busca:{" "}
+            <a href={resgate} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold underline underline-offset-2 hover:text-marca-viva">
+              página de resgate do {nome}
+              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+              <span className="sr-only"> (abre em nova aba)</span>
+            </a>
+          </p>
+        )}
+      </details>
     </div>
   );
 }

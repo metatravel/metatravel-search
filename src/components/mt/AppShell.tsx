@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
-import { ArrowUpRight, Coins, Compass, History, Home, LogIn, LogOut, Route, Search, Settings2, UserPlus, type LucideIcon } from "lucide-react";
+import { ArrowUpRight, Coins, Compass, History, Home, LogIn, LogOut, MoreHorizontal, Route, Search, Settings2, UserPlus, X, type LucideIcon } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
 import { useCotacoes } from "@/lib/cotacoes";
@@ -10,19 +10,20 @@ import { ICONES_ECOSSISTEMA, LOGOTIPO, MARCA } from "./marca";
 type ItemMenu = {
   to: string; rotulo: string; curto: string; icone: LucideIcon; exato?: boolean;
   quando: "sempre" | "logado" | "admin";
-  /** false: fica fora da barra inferior do celular (lá não cabe; o acesso é pelo rodapé e pelos avisos). */
+  /** false: no celular fica na folha "Mais" em vez da barra inferior (lá cabem 5 botões). */
   dock?: boolean;
 };
 
 // Mesmos destinos do menu anterior; "Administração" só para o papel admin (a tela segue protegida pela API).
+// No celular a barra tem Início, Buscar, Explorar, Conexões e "Mais" (Minhas Buscas, Cotações, Admin, Sair).
 const MENU: ItemMenu[] = [
   { to: "/", rotulo: "Início", curto: "Início", icone: Home, exato: true, quando: "sempre" },
   { to: "/busca", rotulo: "Buscar", curto: "Buscar", icone: Search, quando: "sempre" },
   { to: "/explorar", rotulo: "Explorar", curto: "Explorar", icone: Compass, quando: "logado" },
-  { to: "/conexoes", rotulo: "Conexões", curto: "Conexões", icone: Route, quando: "logado", dock: false },
-  { to: "/historico", rotulo: "Minhas Buscas", curto: "Buscas", icone: History, quando: "logado" },
+  { to: "/conexoes", rotulo: "Conexões", curto: "Conexões", icone: Route, quando: "logado" },
+  { to: "/historico", rotulo: "Minhas Buscas", curto: "Buscas", icone: History, quando: "logado", dock: false },
   { to: "/cotacoes", rotulo: "Cotações", curto: "Cotações", icone: Coins, quando: "sempre", dock: false },
-  { to: "/admin", rotulo: "Administração", curto: "Admin", icone: Settings2, quando: "admin" },
+  { to: "/admin", rotulo: "Administração", curto: "Admin", icone: Settings2, quando: "admin", dock: false },
 ];
 
 // Outros produtos MetaTravel; abrem em nova aba para não perder a busca em andamento.
@@ -57,7 +58,7 @@ function Cambio({ className = "" }: { className?: string }) {
   // Ao revalidar, os valores anteriores continuam visíveis; o indicador só aparece sem valor nenhum.
   const { cotacoes, loading } = useCotacoes();
   return (
-    <div className={`mt-cambio ${className}`} aria-label="Câmbio turismo">
+    <div className={`mt-cambio ${className}`} aria-label="Câmbio turismo" tabIndex={0}>
       <small>Turismo</small>
       {MOEDAS.map(({ code, symbol }) => {
         const val = cotacoes ? cotacoes[code] : null;
@@ -88,6 +89,72 @@ function useUsuario(): User | null {
 }
 
 /**
+ * Folha "Mais" da barra inferior do celular: os destinos que não cabem na barra,
+ * o ecossistema e o botão de sair. Fecha com Escape, toque fora ou ao navegar.
+ */
+function FolhaMais({ itens, aberta, fechar, user, sair }: {
+  itens: ItemMenu[]; aberta: boolean; fechar: () => void; user: User | null; sair: () => void;
+}) {
+  const primeiro = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (!aberta) return;
+    primeiro.current?.focus();
+    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") fechar(); };
+    document.addEventListener("keydown", tecla);
+    const antes = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => { document.removeEventListener("keydown", tecla); document.body.style.overflow = antes; };
+  }, [aberta, fechar]);
+  if (!aberta) return null;
+  return (
+    <div className="mt-folha-fundo lg:hidden" onClick={fechar}>
+      <div className="mt-folha" role="dialog" aria-modal="true" aria-label="Mais opções" onClick={(e) => e.stopPropagation()}>
+        <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-border" aria-hidden="true" />
+        <div className="flex items-center justify-between">
+          <p className="font-titulo text-lg font-extrabold text-noite">Mais</p>
+          <button type="button" onClick={fechar} className="grid h-10 w-10 place-items-center rounded-xl bg-[oklch(0.975_0.016_310.1)] text-noite" aria-label="Fechar">
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        </div>
+        <nav className="mt-3 grid gap-2" aria-label="Outras telas">
+          {itens.map((item, i) => (
+            <NavLink key={item.to} to={item.to} end={item.exato} onClick={fechar} ref={i === 0 ? primeiro : undefined} className="mt-folha-item">
+              <span className="ic"><item.icone aria-hidden="true" /></span>
+              <span>{item.rotulo}</span>
+            </NavLink>
+          ))}
+        </nav>
+        <nav className="mt-4 border-t border-border pt-3" aria-label="Ecossistema MetaTravel">
+          <p className="text-[10.5px] font-extrabold uppercase tracking-[0.16em] text-muted-foreground" aria-hidden="true">Ecossistema</p>
+          <ul className="mt-2 grid grid-cols-3 gap-2">
+            {ECOSSISTEMA.map((p) => (
+              <li key={p.url}>
+                <a href={p.url} target="_blank" rel="noopener noreferrer" aria-label={`${p.nome} (abre em nova aba)`}
+                  className="flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl bg-[oklch(0.975_0.016_310.1)] px-2 text-sm font-semibold text-noite">
+                  <img src={p.icone} alt="" width={20} height={20} className="h-5 w-5 shrink-0 object-contain" />
+                  {p.curto}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        {user ? (
+          <button type="button" onClick={() => { fechar(); sair(); }} className="mt-folha-item mt-4 w-full">
+            <span className="ic"><LogOut aria-hidden="true" /></span>
+            <span>Sair da conta</span>
+          </button>
+        ) : (
+          <div className="mt-4 grid grid-cols-2 gap-2">
+            <Link to="/login" onClick={fechar} className="botao botao--claro justify-center"><LogIn aria-hidden="true" /> Entrar</Link>
+            <Link to="/cadastro" onClick={fechar} className="botao justify-center"><UserPlus aria-hidden="true" /> Cadastrar</Link>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
  * Estrutura comum de todas as telas: menu lateral (≥1280px), trilho de ícones (1024–1279px),
  * barra inferior (<1024px), topo com câmbio e acesso, e rodapé.
  */
@@ -97,6 +164,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
   const admin = user?.app_metadata?.role === "admin";
   const itens = MENU.filter((i) => i.quando === "sempre" || (i.quando === "logado" && user) || (i.quando === "admin" && admin));
+  const noDock = itens.filter((i) => i.dock !== false);
+  const naFolha = itens.filter((i) => i.dock === false);
+  const [maisAberto, setMaisAberto] = useState(false);
+  const fecharMais = () => setMaisAberto(false);
+  // Navegou (por qualquer caminho): a folha fecha.
+  useEffect(() => { setMaisAberto(false); }, [pathname]);
+  const folhaAtiva = naFolha.some((i) => (i.exato ? pathname === i.to : pathname.startsWith(i.to)));
 
   const sair = async () => {
     // Formulários e resultados guardados são da conta que está saindo.
@@ -191,21 +265,21 @@ export function AppShell({ children }: { children: ReactNode }) {
           {children}
         </main>
 
-        <footer className="superficie mt-8 flex flex-col items-start gap-3 px-6 py-5 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-4">
+        <footer className="superficie mt-8 flex items-center gap-3 px-4 py-3 sm:grid sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4 sm:px-6 sm:py-5">
           <div className="flex min-w-0 items-center gap-3">
-            <img src={MARCA.src} alt="" width={MARCA.largura} height={MARCA.altura} loading="lazy" className="h-10 w-auto shrink-0" />
-            <img src={LOGOTIPO.src} alt="MetaTravel Buscador" width={LOGOTIPO.largura} height={LOGOTIPO.altura} loading="lazy" className="h-auto w-36 shrink-0 object-contain sm:w-40" />
+            <img src={MARCA.src} alt="" width={MARCA.largura} height={MARCA.altura} loading="lazy" className="h-8 w-auto shrink-0 sm:h-10" />
+            <img src={LOGOTIPO.src} alt="MetaTravel Buscador" width={LOGOTIPO.largura} height={LOGOTIPO.altura} loading="lazy" className="hidden h-auto w-36 shrink-0 object-contain sm:block sm:w-40" />
           </div>
-          <div className="flex flex-col gap-1 sm:items-end">
-            <p className="text-xs text-muted-foreground sm:text-right sm:text-sm">
+          <div className="flex min-w-0 flex-col gap-0.5 sm:items-end">
+            <p className="text-[11px] leading-snug text-muted-foreground sm:text-right sm:text-sm">
               © {new Date().getFullYear()} MetaTravel. Todos os direitos reservados.
             </p>
-            <Link to="/cotacoes" className="text-xs font-semibold text-marca underline-offset-2 hover:underline sm:text-sm">
+            <Link to="/cotacoes" className="text-[11px] font-semibold text-marca underline-offset-2 hover:underline sm:text-sm">
               Cotações do milheiro (valores estimados)
             </Link>
           </div>
-          {/* Abaixo de 1024px não há menu lateral: o ecossistema aparece aqui. */}
-          <nav className="w-full border-t border-border pt-3 sm:col-span-2 lg:hidden" aria-label="Ecossistema MetaTravel (celular)">
+          {/* Entre 640 e 1024px não há menu lateral nem folha "Mais": o ecossistema aparece aqui. */}
+          <nav className="hidden w-full border-t border-border pt-3 sm:col-span-2 sm:block lg:hidden" aria-label="Ecossistema MetaTravel (tablet)">
             <p className="text-[10.5px] font-extrabold uppercase tracking-[0.16em] text-muted-foreground" aria-hidden="true">Ecossistema</p>
             <ul className="mt-2 flex flex-wrap gap-2">
               {ECOSSISTEMA.map((p) => (
@@ -229,13 +303,18 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
 
       <nav className="mt-dock" aria-label="Menu principal (celular)">
-        {itens.filter((item) => item.dock !== false).map((item) => (
+        {noDock.map((item) => (
           <NavLink key={item.to} to={item.to} end={item.exato}>
             <span className="ic"><item.icone aria-hidden="true" /></span>
             {item.curto}
           </NavLink>
         ))}
+        <button type="button" onClick={() => setMaisAberto((v) => !v)} aria-expanded={maisAberto} aria-haspopup="dialog" aria-current={folhaAtiva && !maisAberto ? "page" : undefined}>
+          <span className="ic"><MoreHorizontal aria-hidden="true" /></span>
+          Mais
+        </button>
       </nav>
+      <FolhaMais itens={naFolha} aberta={maisAberto} fechar={fecharMais} user={user} sair={sair} />
     </>
   );
 }

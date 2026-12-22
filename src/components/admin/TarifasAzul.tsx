@@ -293,7 +293,7 @@ export default function TarifasAzul() {
           <p>Sem tarifa, a busca não mostra a linha estimada do Azul Pelo Mundo. O link de conferência continua no detalhe.</p>
         </Estado>
       ) : (
-        <div className="mt-tabela-caixa mt-rev">
+        <div className="mt-tabela-caixa mt-tabela-caixa--larga mt-rev">
           <div className="mt-tabela-rolagem">
             <table className="mt-tabela min-w-[680px]" aria-busy={estado === "carregando" || undefined}>
               <caption className="sr-only">Pontos da tarifa de parceiro por cia, destino e cabine</caption>

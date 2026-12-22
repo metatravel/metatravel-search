@@ -400,13 +400,13 @@ const Admin = () => {
         }
       />
 
-      <div className="mt-tabela-caixa mt-rev">
+      <div className="mt-tabela-caixa mt-tabela-caixa--larga mt-rev">
         <div className="mt-tabela-rolagem">
-          <table className="mt-tabela min-w-[760px]" aria-busy={loading || undefined}>
+          <table className="mt-tabela min-w-[640px] md:min-w-[760px]" aria-busy={loading || undefined}>
             <thead>
               <tr>
                 <th scope="col">Programa</th>
-                <th scope="col">Slug</th>
+                <th scope="col" className="hidden md:table-cell">Slug</th>
                 <th scope="col" className="!text-right">R$ / 1.000 pts</th>
                 <th scope="col">Atualizado em</th>
                 <th scope="col">Status</th>
@@ -424,7 +424,7 @@ const Admin = () => {
                         <Skeleton className="h-4 w-40" />
                       </span>
                     </td>
-                    <td><Skeleton className="h-3.5 w-20" /></td>
+                    <td className="hidden md:table-cell"><Skeleton className="h-3.5 w-20" /></td>
                     <td><Skeleton className="ml-auto h-4 w-20" /></td>
                     <td><Skeleton className="h-3.5 w-20" /></td>
                     <td><Skeleton className="h-6 w-11" /></td>
@@ -447,7 +447,7 @@ const Admin = () => {
                           {p.nome}
                         </span>
                       </td>
-                      <td className={`font-mono text-xs text-muted-foreground ${esmaecer}`}>{p.slug}</td>
+                      <td className={`hidden font-mono text-xs text-muted-foreground md:table-cell ${esmaecer}`}>{p.slug}</td>
                       <td className={`text-right ${esmaecer}`}>
                         {p.cotacao_atual_brl != null ? (
                           <span className="whitespace-nowrap font-titulo text-base font-extrabold text-noite">

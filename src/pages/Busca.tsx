@@ -1556,7 +1556,7 @@ const Busca = () => {
             </Estado>
           ) : (
             <>
-              <div className="mt-tabela-caixa mt-rev">
+              <div className="mt-tabela-caixa mt-tabela-caixa--larga mt-rev">
                 {/* relative: conteúdo sr-only (posição absoluta) fica dentro da rolagem, sem alargar a página */}
                 <div className="mt-tabela-rolagem relative">
                   <table className="mt-tabela min-w-[1040px]">

@@ -196,7 +196,14 @@
   .mt-cambio {
     display: flex; align-items: center; gap: 14px; min-height: 44px; padding: 0 16px; border-radius: 14px; font-size: 13px;
     background: oklch(1 0 0 / 12%); box-shadow: inset 0 0 0 1px oklch(1 0 0 / 28%); white-space: nowrap; overflow-x: auto; scrollbar-width: none;
+    -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain;
+    /* no celular o conteúdo rola de lado: o degradê na borda mostra que continua */
+    mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
   }
+  .mt-cambio::-webkit-scrollbar { display: none; }
+  /* no celular os 4 câmbios cabem numa linha com espaçamento menor; a máscara fica para telas estreitas demais */
+  @media (max-width: 767px) { .mt-cambio { gap: 10px; padding: 0 12px; font-size: 12.5px; min-height: 40px; } .mt-cambio small { display: none; } }
+  @media (min-width: 768px) { .mt-cambio { mask-image: none; } }
   .mt-cambio b { font-weight: 800; }
   .mt-cambio span { opacity: 0.86; }
   .mt-cambio small { font-size: 10px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; opacity: 0.7; }
@@ -206,14 +213,31 @@
     position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 40; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
     padding: 8px 6px; border-radius: 26px; background: oklch(1 0 0 / 82%); backdrop-filter: blur(18px) saturate(1.5); box-shadow: var(--relevo-alto);
   }
-  .mt-dock a { display: grid; justify-items: center; gap: 4px; padding: 2px 0; font-size: 11px; font-weight: 700; color: oklch(0.333 0.073 301.7); }
-  .mt-dock a span.ic {
+  .mt-dock a, .mt-dock button { display: grid; justify-items: center; gap: 4px; padding: 2px 0; font: inherit; font-size: 11px; font-weight: 700; color: oklch(0.333 0.073 301.7); background: none; }
+  .mt-dock span.ic {
     display: grid; place-items: center; width: 40px; height: 36px; border-radius: 13px; color: var(--marca);
     background: oklch(0.946 0.03 309.1); transition: transform 0.2s var(--ease);
   }
-  .mt-dock a svg { width: 19px; height: 19px; }
-  .mt-dock a[aria-current="page"] span.ic { background: var(--grad-marca); color: oklch(1 0 0); box-shadow: var(--relevo-cor); transform: translateY(-2px); }
-  .mt-dock a[aria-current="page"] { color: var(--marca); }
+  .mt-dock svg { width: 19px; height: 19px; }
+  .mt-dock [aria-current="page"] span.ic, .mt-dock [aria-expanded="true"] span.ic { background: var(--grad-marca); color: oklch(1 0 0); box-shadow: var(--relevo-cor); transform: translateY(-2px); }
+  .mt-dock [aria-current="page"], .mt-dock [aria-expanded="true"] { color: var(--marca); }
+
+  /* folha "Mais" (celular) */
+  .mt-folha-fundo { position: fixed; inset: 0; z-index: 45; background: oklch(0.2 0.08 295 / 45%); backdrop-filter: blur(3px); animation: mt-surge 0.18s var(--ease); }
+  .mt-folha {
+    position: absolute; left: 10px; right: 10px; bottom: 10px; max-height: calc(100dvh - 40px); overflow-y: auto; padding: 12px 16px 18px;
+    border-radius: 26px; background: oklch(1 0 0); box-shadow: var(--relevo-alto); animation: mt-sobe 0.22s var(--ease);
+  }
+  .mt-folha-item {
+    display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 12px; border-radius: 16px; font-size: 15px; font-weight: 700; color: oklch(0.333 0.073 301.7);
+    background: oklch(0.975 0.016 310.1); text-align: left;
+  }
+  .mt-folha-item .ic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; color: var(--marca); background: oklch(0.946 0.03 309.1); }
+  .mt-folha-item svg { width: 19px; height: 19px; }
+  .mt-folha-item[aria-current="page"] { color: var(--marca); background: oklch(0.946 0.03 309.1); }
+  .mt-folha-item[aria-current="page"] .ic { background: var(--grad-marca); color: oklch(1 0 0); }
+  @keyframes mt-surge { from { opacity: 0; } }
+  @keyframes mt-sobe { from { transform: translateY(24px); opacity: 0; } }
 
   /* ---------- cabeçalho editorial ---------- */
   .mt-heading {
@@ -288,7 +312,12 @@
   /* ---------- tabelas ---------- */
   .mt-tabela th:first-child, .mt-tabela td:first-child { padding-left: 20px; }
   .mt-tabela-caixa { overflow: hidden; border-radius: 20px; background: oklch(1 0 0); box-shadow: var(--relevo); }
-  .mt-tabela-rolagem { overflow-x: auto; }
+  .mt-tabela-rolagem { overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+  /* no celular a tabela rola de lado: aviso curto acima dela (some a partir de 768px) */
+  .mt-tabela-caixa--larga::before {
+    content: "Deslize para o lado para ver todas as colunas →"; display: block; padding: 7px 16px 0; font-size: 11.5px; font-weight: 600; color: oklch(0.5 0.05 302);
+  }
+  @media (min-width: 768px) { .mt-tabela-caixa--larga::before { display: none; } }
   .mt-tabela { width: 100%; border-collapse: collapse; font-size: 14px; }
   .mt-tabela thead th {
     padding: 14px 12px; text-align: left; font-size: 12.5px; font-weight: 750; letter-spacing: 0.02em; white-space: nowrap; color: oklch(1 0 0);

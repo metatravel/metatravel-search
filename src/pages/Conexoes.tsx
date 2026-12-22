@@ -118,7 +118,25 @@ function DataTrecho2({ c, className }: { c: Combinacao; className?: string }) {
   );
 }
 
-function AvisoBilhetesSeparados() {
+/** Com `compacto` (passo 3, onde o aviso já foi lido no passo 2), a lista fica dobrada num "ver detalhes". */
+function AvisoBilhetesSeparados({ compacto = false }: { compacto?: boolean }) {
+  if (compacto) {
+    return (
+      <details className="mt-aviso mt-aviso--alerta !block" role="note">
+        <summary className="flex cursor-pointer items-center gap-2 font-bold [&::-webkit-details-marker]:hidden">
+          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1">Bilhetes separados: a conexão é por sua conta.</span>
+          <span className="shrink-0 text-xs font-semibold underline underline-offset-2">detalhes</span>
+        </summary>
+        <ul className="mt-2 list-disc space-y-0.5 pl-9">
+          <li>Sem proteção se o 1º voo atrasar: perder o 2º é prejuízo seu.</li>
+          <li>Bagagem despachada não segue direto: retire no hub e despache de novo.</li>
+          <li>A imigração é no primeiro aeroporto dos EUA, antes do 2º voo.</li>
+          <li>Prefira 4 h ou mais de conexão.</li>
+        </ul>
+      </details>
+    );
+  }
   return (
     <div className="mt-aviso mt-aviso--alerta" role="note">
       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -392,45 +410,75 @@ function CartoesCombinacoes({ combinacoes, nomeHub, onConferir }: {
 }) {
   return (
     <ol className="mt-rev flex flex-col gap-3 lg:hidden" aria-label="Combinações de dois bilhetes">
-      {combinacoes.map((c) => (
-        <li key={chaveCombinacao(c)} className="superficie p-4">
-          <div className="flex items-start justify-between gap-3">
+      {combinacoes.map((c, i) => (
+        <li key={chaveCombinacao(c)} className="superficie overflow-hidden">
+          {/* cabeçalho: posição, data e hub à esquerda; total grande à direita */}
+          <div className="flex items-start justify-between gap-3 p-4 pb-3">
             <div className="min-w-0">
-              <p className="font-semibold text-noite">
+              <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground">{i + 1}ª opção</p>
+              <p className="mt-0.5 font-semibold text-noite">
                 {formatDataCurta(c.data_ida)} · via <span className="mt-iata">{c.hub}</span>
               </p>
               {nomeHub(c.hub) && <p className="truncate text-xs text-muted-foreground">{nomeHub(c.hub)}</p>}
             </div>
-            <div className="shrink-0 space-y-1.5 text-right">
-              <div className="text-sm"><TotalCombinacao c={c} /></div>
-              <EconomiaCombinacao c={c} />
+            <div className="shrink-0 text-right">
+              {c.custo_total_brl == null ? (
+                <span className="mt-indisp">sem valor em R$</span>
+              ) : (
+                <>
+                  <p className="font-titulo text-2xl font-extrabold leading-none tabular-nums text-noite">{formatBRL(c.custo_total_brl)}</p>
+                  {!c.taxas_informadas && <p className="mt-0.5 text-[11px] font-semibold text-muted-foreground">+ taxas</p>}
+                </>
+              )}
             </div>
           </div>
-          <dl className="mt-3 space-y-2.5 border-t border-border pt-3 text-sm">
-            {([["Trecho 1", c.trecho1], ["Trecho 2", c.trecho2]] as const).map(([rotulo, o]) => (
-              <div key={rotulo} className="flex items-start gap-3">
-                <dt className="w-16 shrink-0 pt-1 text-xs font-bold text-muted-foreground">{rotulo}</dt>
-                <dd className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <span className="font-semibold text-noite">{nomePrograma(o.programa)}</span>
-                    <BadgePts oferta={o} />
-                    <ValorOferta oferta={o} />
-                  </p>
-                  <p className="mt-0.5 text-xs text-muted-foreground">
+          {/* economia numa linha própria, sem disputar espaço com o preço */}
+          <div className="px-4"><EconomiaLinha c={c} /></div>
+          <ul className="mt-3 divide-y divide-border border-t border-border text-sm">
+            {([["1", c.trecho1], ["2", c.trecho2]] as const).map(([n, o]) => (
+              <li key={n} className="flex items-center gap-3 px-4 py-2.5">
+                <span className="mt-rank shrink-0" aria-hidden="true">{n}</span>
+                <AirlineLogo programa={o.programa} moldura />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold text-noite"><span className="sr-only">Trecho {n}: </span>{nomePrograma(o.programa)}</p>
+                  <p className="text-xs text-muted-foreground">
                     <span className="font-mono">{o.origem} → {o.destino}</span>
-                    {rotulo === "Trecho 2" && <DataTrecho2 c={c} className="ml-2" />}
                   </p>
-                </dd>
-              </div>
+                  {n === "2" && <DataTrecho2 c={c} className="block text-xs" />}
+                </div>
+                <div className="flex shrink-0 flex-col items-end gap-1">
+                  <BadgePts oferta={o} />
+                  <ValorOferta oferta={o} />
+                </div>
+              </li>
             ))}
-          </dl>
-          <button type="button" className="botao botao--claro botao--p mt-3 w-full" onClick={() => onConferir(c)}>
-            <Clock aria-hidden="true" /> Conferir horários
-          </button>
+          </ul>
+          <div className="border-t border-border p-3">
+            <button type="button" className="botao botao--claro botao--p w-full" onClick={() => onConferir(c)}>
+              <Clock aria-hidden="true" /> Conferir horários
+            </button>
+          </div>
         </li>
       ))}
     </ol>
   );
+}
+
+/** Economia em uma linha (cartão do celular): faixa verde quando mais barata, texto neutro senão. */
+function EconomiaLinha({ c }: { c: Combinacao }) {
+  if (c.economia_brl == null) {
+    return <p className="text-xs text-muted-foreground">{c.direto_mesmo_dia_brl == null ? "Sem voo direto nesse dia para comparar" : "—"}</p>;
+  }
+  if (c.economia_brl > 0) {
+    return (
+      <p className="inline-flex items-center gap-1.5 rounded-[9px] bg-ok-fundo px-2.5 py-1 text-xs font-bold text-ok">
+        <span className="text-sm font-extrabold">{formatBRL(c.economia_brl)}</span>
+        {c.economia_percentual != null ? `(${formatPercentual(c.economia_percentual)}) mais barata que o direto` : "mais barata que o direto"}
+      </p>
+    );
+  }
+  if (c.economia_brl < 0) return <p className="text-xs text-muted-foreground">{formatBRL(-c.economia_brl)} mais cara que o direto do dia</p>;
+  return <p className="text-xs text-muted-foreground">Mesmo valor do direto do dia</p>;
 }
 
 function DiretosPorData({ diretos, variasOrigens }: { diretos: Oferta[]; variasOrigens: boolean }) {
@@ -812,7 +860,7 @@ function PassoHorarios({ combinacao, cabine, destino, nomeHub, alternativa, onAl
         </div>
       </div>
 
-      <AvisoBilhetesSeparados />
+      <AvisoBilhetesSeparados compacto />
 
       <div className="grid min-w-0 gap-5 lg:grid-cols-2">
         <SecaoTrecho numero={1} oferta={c.trecho1} estado={trecho1} cabine={cabine} onTentarNovamente={tentarNovamente} />
