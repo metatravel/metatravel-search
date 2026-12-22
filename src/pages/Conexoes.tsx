@@ -485,7 +485,7 @@ function DiretosPorData({ diretos, variasOrigens }: { diretos: Oferta[]; variasO
   return (
     <section aria-labelledby="diretos-titulo" className="flex flex-col gap-3">
       <h3 id="diretos-titulo" className="font-titulo text-lg font-extrabold text-noite">Direto por data (referência)</h3>
-      <div className="mt-tabela-caixa">
+      <div className="mt-tabela-caixa mt-tabela-caixa--larga">
         <div className="mt-tabela-rolagem">
           <table className="mt-tabela min-w-[480px]">
             <thead>

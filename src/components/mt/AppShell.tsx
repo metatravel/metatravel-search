@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import { ArrowUpRight, Coins, Compass, History, Home, LogIn, LogOut, MoreHorizontal, Route, Search, Settings2, UserPlus, X, type LucideIcon } from "lucide-react";
 import type { User } from "@supabase/supabase-js";
@@ -92,23 +92,46 @@ function useUsuario(): User | null {
  * Folha "Mais" da barra inferior do celular: os destinos que não cabem na barra,
  * o ecossistema e o botão de sair. Fecha com Escape, toque fora ou ao navegar.
  */
-function FolhaMais({ itens, aberta, fechar, user, sair }: {
+const FOCAVEIS = 'a[href], button:not([disabled]), input, select, textarea, [tabindex]:not([tabindex="-1"])';
+
+function FolhaMais({ itens, aberta, fechar, user, sair, devolverFoco }: {
   itens: ItemMenu[]; aberta: boolean; fechar: () => void; user: User | null; sair: () => void;
+  /** Elemento que recebe o foco de volta quando a folha fecha (o botão "Mais"). */
+  devolverFoco: RefObject<HTMLElement | null>;
 }) {
   const primeiro = useRef<HTMLAnchorElement>(null);
+  const caixa = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!aberta) return;
     primeiro.current?.focus();
-    const tecla = (e: KeyboardEvent) => { if (e.key === "Escape") fechar(); };
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { fechar(); return; }
+      // Tab preso dentro da folha: o resto da página fica inerte enquanto ela está aberta.
+      if (e.key === "Tab" && caixa.current) {
+        const f = [...caixa.current.querySelectorAll<HTMLElement>(FOCAVEIS)];
+        if (!f.length) return;
+        const a = f[0], z = f[f.length - 1];
+        if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); }
+        else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); }
+      }
+    };
     document.addEventListener("keydown", tecla);
     const antes = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    return () => { document.removeEventListener("keydown", tecla); document.body.style.overflow = antes; };
-  }, [aberta, fechar]);
+    const principal = document.getElementById("conteudo");
+    principal?.setAttribute("inert", "");
+    const gatilho = devolverFoco.current;
+    return () => {
+      document.removeEventListener("keydown", tecla);
+      document.body.style.overflow = antes;
+      principal?.removeAttribute("inert");
+      gatilho?.focus();
+    };
+  }, [aberta, fechar, devolverFoco]);
   if (!aberta) return null;
   return (
     <div className="mt-folha-fundo lg:hidden" onClick={fechar}>
-      <div className="mt-folha" role="dialog" aria-modal="true" aria-label="Mais opções" onClick={(e) => e.stopPropagation()}>
+      <div ref={caixa} className="mt-folha" role="dialog" aria-modal="true" aria-label="Mais opções" onClick={(e) => e.stopPropagation()}>
         <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-border" aria-hidden="true" />
         <div className="flex items-center justify-between">
           <p className="font-titulo text-lg font-extrabold text-noite">Mais</p>
@@ -167,9 +190,17 @@ export function AppShell({ children }: { children: ReactNode }) {
   const noDock = itens.filter((i) => i.dock !== false);
   const naFolha = itens.filter((i) => i.dock === false);
   const [maisAberto, setMaisAberto] = useState(false);
+  const botaoMais = useRef<HTMLButtonElement>(null);
   const fecharMais = () => setMaisAberto(false);
   // Navegou (por qualquer caminho): a folha fecha.
   useEffect(() => { setMaisAberto(false); }, [pathname]);
+  // Tela cresceu até o desktop (onde a barra some): a folha fecha para não travar a rolagem.
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const f = () => { if (mq.matches) setMaisAberto(false); };
+    mq.addEventListener("change", f);
+    return () => mq.removeEventListener("change", f);
+  }, []);
   const folhaAtiva = naFolha.some((i) => (i.exato ? pathname === i.to : pathname.startsWith(i.to)));
 
   const sair = async () => {
@@ -309,12 +340,12 @@ export function AppShell({ children }: { children: ReactNode }) {
             {item.curto}
           </NavLink>
         ))}
-        <button type="button" onClick={() => setMaisAberto((v) => !v)} aria-expanded={maisAberto} aria-haspopup="dialog" aria-current={folhaAtiva && !maisAberto ? "page" : undefined}>
+        <button ref={botaoMais} type="button" onClick={() => setMaisAberto((v) => !v)} aria-expanded={maisAberto} aria-haspopup="dialog" aria-current={folhaAtiva && !maisAberto ? "page" : undefined}>
           <span className="ic"><MoreHorizontal aria-hidden="true" /></span>
-          Mais
+          Mais{folhaAtiva && <span className="sr-only"> (a tela atual está aqui)</span>}
         </button>
       </nav>
-      <FolhaMais itens={naFolha} aberta={maisAberto} fechar={fecharMais} user={user} sair={sair} />
+      <FolhaMais itens={naFolha} aberta={maisAberto} fechar={fecharMais} user={user} sair={sair} devolverFoco={botaoMais} />
     </>
   );
 }
